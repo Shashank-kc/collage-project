@@ -11,8 +11,11 @@ import {
   User as UserIcon,
   LogOut,
   LogIn,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react';
-import type { HealthCheckResponse, User } from '../types';
+import type { HealthCheckResponse, ThemeMode, User } from '../types';
 
 export type ActiveTab = 'workspace' | 'dashboard' | 'history' | 'assistant' | 'settings';
 
@@ -26,6 +29,9 @@ interface HeaderProps {
   currentUser: User | null;
   onOpenAuth: () => void;
   onLogout: () => void;
+  themePreference: ThemeMode;
+  effectiveTheme: 'light' | 'dark';
+  onThemeChange: (theme: ThemeMode) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -38,6 +44,9 @@ export const Header: React.FC<HeaderProps> = ({
   currentUser,
   onOpenAuth,
   onLogout,
+  themePreference,
+  effectiveTheme,
+  onThemeChange,
 }) => {
   const isHealthy = health?.status === 'healthy';
 
@@ -46,12 +55,12 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Brand */}
       <div className="brand-wrapper" onClick={() => setActiveTab('workspace')} style={{ cursor: 'pointer' }}>
         <div className="brand-icon">
-          <ShieldCheck size={22} />
+          <ShieldCheck size={20} />
         </div>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span className="brand-title">CodeGuard AI</span>
-            <span className="brand-badge">v2.1</span>
+            <span className="brand-badge">v2.2</span>
           </div>
           <div className="brand-tagline">EXPLAIN. FIX. VERIFY.</div>
         </div>
@@ -73,7 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
           className={`nav-tab-btn ${activeTab === 'assistant' ? 'active' : ''}`}
           onClick={() => setActiveTab('assistant')}
         >
-          <Bot size={15} style={{ color: 'var(--color-amber)' }} />
+          <Bot size={15} />
           <span>AI Assistant</span>
         </button>
 
@@ -114,7 +123,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenComparison}
             title="Compare two scan runs"
           >
-            <GitCompare size={14} style={{ color: 'var(--color-amber)' }} />
+            <GitCompare size={14} />
             <span>Compare</span>
           </button>
         )}
@@ -125,9 +134,40 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onNewAnalysis}
           title="Start fresh code analysis"
         >
-          <PlusCircle size={14} style={{ color: 'var(--color-amber)' }} />
+          <PlusCircle size={14} />
           <span>New Analysis</span>
         </button>
+
+        {/* Theme Switcher (Light / Dark / System) */}
+        <div className="theme-toggle-group" role="group" aria-label="Theme switcher">
+          <button
+            type="button"
+            className={`theme-toggle-btn ${themePreference === 'light' ? 'active' : ''}`}
+            onClick={() => onThemeChange('light')}
+            title="Light Theme"
+            aria-label="Switch to light theme"
+          >
+            <Sun size={13} />
+          </button>
+          <button
+            type="button"
+            className={`theme-toggle-btn ${themePreference === 'dark' ? 'active' : ''}`}
+            onClick={() => onThemeChange('dark')}
+            title="Dark Theme"
+            aria-label="Switch to dark theme"
+          >
+            <Moon size={13} />
+          </button>
+          <button
+            type="button"
+            className={`theme-toggle-btn ${themePreference === 'system' ? 'active' : ''}`}
+            onClick={() => onThemeChange('system')}
+            title={`System Preference (${effectiveTheme})`}
+            aria-label="Use system color scheme"
+          >
+            <Monitor size={13} />
+          </button>
+        </div>
 
         {/* User Account / Auth Section */}
         {currentUser ? (

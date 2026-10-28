@@ -1,6 +1,6 @@
 import React from 'react';
-import type { SettingsInfo } from '../types';
-import { Shield, Lock, FileCode, CheckCircle2, Database } from 'lucide-react';
+import type { SettingsInfo, ThemeMode } from '../types';
+import { Shield, Lock, FileCode, CheckCircle2, Database, Palette, Sun, Moon, Monitor } from 'lucide-react';
 
 interface SettingsViewProps {
   settings: SettingsInfo | null;
@@ -9,6 +9,8 @@ interface SettingsViewProps {
   setEnableRuff: (val: boolean) => void;
   enableBandit: boolean;
   setEnableBandit: (val: boolean) => void;
+  themePreference: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -18,6 +20,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   setEnableRuff,
   enableBandit,
   setEnableBandit,
+  themePreference,
+  onThemeChange,
 }) => {
   if (loadingSettings) {
     return (
@@ -138,6 +142,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {settings?.rate_limit_requests || 30} req / {settings?.rate_limit_window_seconds || 60}s
               </span>
             </div>
+          </div>
+        </div>
+
+        {/* Theme & Appearance Configuration Card */}
+        <div className="settings-card" style={{ gridColumn: 'span 2' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Palette size={18} style={{ color: 'var(--color-primary-electric)' }} />
+            <h2 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>
+              Appearance & Theme System
+            </h2>
+          </div>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            Choose your preferred color theme. Preferences are persisted across sessions and synchronized with your authenticated profile.
+          </p>
+
+          <div className="theme-selection-grid">
+            <button
+              type="button"
+              className={`theme-option-card ${themePreference === 'system' ? 'active' : ''}`}
+              onClick={() => onThemeChange('system')}
+            >
+              <div className="theme-option-icon">
+                <Monitor size={18} />
+              </div>
+              <div className="theme-option-info">
+                <span className="theme-option-title">System Preference</span>
+                <span className="theme-option-desc">Automatically matches your OS color scheme</span>
+              </div>
+              {themePreference === 'system' && <span className="theme-active-tag">Active</span>}
+            </button>
+
+            <button
+              type="button"
+              className={`theme-option-card ${themePreference === 'dark' ? 'active' : ''}`}
+              onClick={() => onThemeChange('dark')}
+            >
+              <div className="theme-option-icon">
+                <Moon size={18} />
+              </div>
+              <div className="theme-option-info">
+                <span className="theme-option-title">Dark Mode</span>
+                <span className="theme-option-desc">Deep slate and graphite with high-contrast developer blue accents</span>
+              </div>
+              {themePreference === 'dark' && <span className="theme-active-tag">Active</span>}
+            </button>
+
+            <button
+              type="button"
+              className={`theme-option-card ${themePreference === 'light' ? 'active' : ''}`}
+              onClick={() => onThemeChange('light')}
+            >
+              <div className="theme-option-icon">
+                <Sun size={18} />
+              </div>
+              <div className="theme-option-info">
+                <span className="theme-option-title">Light Mode</span>
+                <span className="theme-option-desc">Crisp editorial layout engineered for daytime clarity</span>
+              </div>
+              {themePreference === 'light' && <span className="theme-active-tag">Active</span>}
+            </button>
           </div>
         </div>
       </div>

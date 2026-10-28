@@ -147,7 +147,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <div className="engine-status-row">
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={13} style={{ color: 'var(--color-violet)' }} />
+              <Sparkles size={13} style={{ color: 'var(--color-primary)' }} />
               <span style={{ fontSize: '0.78rem' }}>Ruff AST Linter</span>
             </div>
             <span className={`engine-badge ${enableRuff ? 'active' : 'disabled'}`}>

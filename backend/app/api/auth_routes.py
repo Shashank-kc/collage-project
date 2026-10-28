@@ -16,9 +16,10 @@ from app.config import (
     SESSION_COOKIE_NAME,
     SESSION_COOKIE_SECURE,
 )
-from app.database.session import create_user, get_user_by_email
+from app.database.session import create_user, get_user_by_email, get_user_by_id, update_user_theme
 from app.schemas.auth import (
     AuthSuccessResponse,
+    ThemeUpdateRequest,
     UserLoginRequest,
     UserRegisterRequest,
     UserResponse,
@@ -105,7 +106,8 @@ async def register(payload: UserRegisterRequest, request: Request, response: Res
             id=created["id"],
             email=created["email"],
             full_name=created["full_name"],
-            created_at=created["created_at"]
+            created_at=created["created_at"],
+            theme_preference=created.get("theme_preference", "system")
         ),
         message="Account created successfully.",
         token=token
@@ -147,7 +149,8 @@ async def login(payload: UserLoginRequest, request: Request, response: Response)
             id=user_data["id"],
             email=user_data["email"],
             full_name=user_data["full_name"],
-            created_at=user_data["created_at"]
+            created_at=user_data["created_at"],
+            theme_preference=user_data.get("theme_preference", "system")
         ),
         message="Sign in successful.",
         token=token
@@ -180,3 +183,25 @@ async def get_current_user_profile(user: UserResponse = Depends(get_current_user
     Rejects unauthorized access with HTTP 401.
     """
     return user
+
+
+@router.put("/theme", response_model=UserResponse)
+async def update_user_theme_preference(
+    payload: ThemeUpdateRequest,
+    current_user: UserResponse = Depends(get_current_user)
+):
+    """
+    Protected endpoint: updates the authenticated user's UI theme preference (system, light, dark).
+    Persists setting in database and returns updated profile.
+    """
+    update_user_theme(current_user.id, payload.theme_preference)
+    user_data = get_user_by_id(current_user.id)
+    if not user_data:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    return UserResponse(
+        id=user_data["id"],
+        email=user_data["email"],
+        full_name=user_data["full_name"],
+        created_at=user_data["created_at"],
+        theme_preference=user_data.get("theme_preference", "system")
+    )

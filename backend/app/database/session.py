@@ -76,10 +76,20 @@ def init_db() -> None:
                 email TEXT UNIQUE NOT NULL COLLATE NOCASE,
                 password_hash TEXT NOT NULL,
                 full_name TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                theme_preference TEXT NOT NULL DEFAULT 'system'
             )
         """)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)")
+
+        # Run non-destructive column migrations on users table
+        try:
+            cursor = conn.execute("PRAGMA table_info(users)")
+            user_columns = [row["name"] for row in cursor.fetchall()]
+            if "theme_preference" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'system'")
+        except Exception as exc:
+            logger.debug("Users table migration note: %s", exc)
 
         # 3. Sessions Table (Stateful server sessions with TTL)
         conn.execute("""
@@ -319,20 +329,22 @@ def get_dashboard_metrics(user_id: Optional[int] = None) -> DashboardMetrics:
 # USER & SESSION REPOSITORY (ARGON2ID + SECURE COOKIES)
 # =========================================================================
 
-def create_user(email: str, password_hash: str, full_name: str) -> Dict[str, Any]:
-    """Persists a new user record with securely hashed password."""
+def create_user(email: str, password_hash: str, full_name: str, theme_preference: str = "system") -> Dict[str, Any]:
+    """Persists a new user record with securely hashed password and theme preference."""
     now_iso = datetime.now(timezone.utc).isoformat()
+    theme = theme_preference.lower().strip() if theme_preference in ("light", "dark", "system") else "system"
     with get_db_connection() as conn:
         cursor = conn.execute("""
-            INSERT INTO users (email, password_hash, full_name, created_at)
-            VALUES (?, ?, ?, ?)
-        """, (email.lower().strip(), password_hash, full_name.strip(), now_iso))
+            INSERT INTO users (email, password_hash, full_name, created_at, theme_preference)
+            VALUES (?, ?, ?, ?, ?)
+        """, (email.lower().strip(), password_hash, full_name.strip(), now_iso, theme))
         user_id = cursor.lastrowid
         return {
             "id": user_id,
             "email": email.lower().strip(),
             "full_name": full_name.strip(),
-            "created_at": now_iso
+            "created_at": now_iso,
+            "theme_preference": theme
         }
 
 
@@ -340,28 +352,48 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     """Retrieves user by normalized email address."""
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT id, email, password_hash, full_name, created_at
+            SELECT id, email, password_hash, full_name, created_at, theme_preference
             FROM users
             WHERE email = ?
         """, (email.lower().strip(),)).fetchone()
 
     if not row:
         return None
-    return dict(row)
+    data = dict(row)
+    if "theme_preference" not in data or not data["theme_preference"]:
+        data["theme_preference"] = "system"
+    return data
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     """Retrieves safe user profile by ID without password hash."""
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT id, email, full_name, created_at
+            SELECT id, email, full_name, created_at, theme_preference
             FROM users
             WHERE id = ?
         """, (user_id,)).fetchone()
 
     if not row:
         return None
-    return dict(row)
+    data = dict(row)
+    if "theme_preference" not in data or not data["theme_preference"]:
+        data["theme_preference"] = "system"
+    return data
+
+
+def update_user_theme(user_id: int, theme_preference: str) -> bool:
+    """Updates user's persisted theme preference (system, light, or dark)."""
+    theme = theme_preference.lower().strip()
+    if theme not in ("light", "dark", "system"):
+        theme = "system"
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET theme_preference = ?
+            WHERE id = ?
+        """, (theme, user_id))
+        return cursor.rowcount > 0
 
 
 def create_session(session_id: str, user_id: int, expires_at: str) -> None:
@@ -382,7 +414,7 @@ def get_session_user(session_id: str) -> Optional[Dict[str, Any]]:
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT u.id, u.email, u.full_name, u.created_at, s.expires_at
+            SELECT u.id, u.email, u.full_name, u.created_at, u.theme_preference, s.expires_at
             FROM sessions s
             JOIN users u ON s.user_id = u.id
             WHERE s.session_id = ?
@@ -397,11 +429,13 @@ def get_session_user(session_id: str) -> Optional[Dict[str, Any]]:
             conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
             return None
 
+        theme = row["theme_preference"] if "theme_preference" in row.keys() and row["theme_preference"] else "system"
         return {
             "id": row["id"],
             "email": row["email"],
             "full_name": row["full_name"],
-            "created_at": row["created_at"]
+            "created_at": row["created_at"],
+            "theme_preference": theme
         }
 
 

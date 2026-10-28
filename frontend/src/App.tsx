@@ -11,6 +11,7 @@ import { HistoryView } from './components/HistoryView';
 import { SettingsView } from './components/SettingsView';
 import { AssistantView } from './components/AssistantView';
 import { AuthView } from './components/AuthView';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   analyzeCode,
   checkBackendHealth,
@@ -23,6 +24,12 @@ import {
   verifyFix,
   ApiError,
 } from './services/api';
+import {
+  applyTheme,
+  getStoredThemePreference,
+  resolveEffectiveTheme,
+  syncThemeWithUser,
+} from './services/theme';
 import type {
   CodeAnalysisResponse,
   DashboardMetrics,
@@ -31,12 +38,19 @@ import type {
   HealthCheckResponse,
   ScanHistoryItem,
   SettingsInfo,
+  ThemeMode,
   User,
   VerifyFixResponse,
 } from './types';
 import { AlertTriangle, Info, Wrench, ListFilter, X } from 'lucide-react';
 
 export const App: React.FC = () => {
+  // Theme state
+  const [themePreference, setThemePreference] = useState<ThemeMode>(getStoredThemePreference);
+  const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() =>
+    resolveEffectiveTheme(getStoredThemePreference())
+  );
+
   // Authentication state
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
@@ -54,6 +68,7 @@ export const App: React.FC = () => {
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
 
   // Code & Analysis state
+  const [fileName, setFileName] = useState<string>('submission.py');
   const [code, setCode] = useState<string>('');
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [result, setResult] = useState<CodeAnalysisResponse | null>(null);
@@ -82,6 +97,28 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<SettingsInfo | null>(null);
   const [loadingSettings, setLoadingSettings] = useState<boolean>(false);
 
+  // Synchronize theme changes to document & handle OS media query changes
+  useEffect(() => {
+    const eff = applyTheme(themePreference);
+    setEffectiveTheme(eff);
+
+    if (themePreference === 'system' && typeof window !== 'undefined' && window.matchMedia) {
+      const mql = window.matchMedia('(prefers-color-scheme: light)');
+      const handler = (e: MediaQueryListEvent) => {
+        const nextEff = e.matches ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', nextEff);
+        setEffectiveTheme(nextEff);
+      };
+      mql.addEventListener('change', handler);
+      return () => mql.removeEventListener('change', handler);
+    }
+  }, [themePreference]);
+
+  const handleThemeChange = (newTheme: ThemeMode) => {
+    setThemePreference(newTheme);
+    syncThemeWithUser(newTheme, currentUser !== null);
+  };
+
   // Initial load: resolve current session, check health, and fetch samples
   useEffect(() => {
     async function init() {
@@ -89,6 +126,10 @@ export const App: React.FC = () => {
         // Resolve authenticated user session if present
         const user = await fetchCurrentUser();
         setCurrentUser(user);
+        if (user?.theme_preference) {
+          setThemePreference(user.theme_preference);
+          applyTheme(user.theme_preference);
+        }
 
         const healthData = await checkBackendHealth();
         setHealth(healthData);
@@ -145,6 +186,10 @@ export const App: React.FC = () => {
   // Auth Handlers
   const handleAuthSuccess = (user: User) => {
     setCurrentUser(user);
+    if (user.theme_preference) {
+      setThemePreference(user.theme_preference);
+      applyTheme(user.theme_preference);
+    }
     setShowAuthModal(false);
     // Reload isolated history and metrics for the logged-in user
     loadHistory();
@@ -183,6 +228,7 @@ export const App: React.FC = () => {
     setSelectedFinding(null);
     setLastVerificationResult(null);
     setRightPanelTab('findings');
+    setFileName(type === 'vulnerable' ? 'vulnerable_sample.py' : 'clean_sample.py');
 
     if (samples && samples[type]) {
       setCode(samples[type]);
@@ -229,6 +275,7 @@ export const App: React.FC = () => {
     setSelectedFinding(null);
     setLastVerificationResult(null);
     setRightPanelTab('findings');
+    setFileName('submission.py');
     setActiveTab('workspace');
   };
 
@@ -240,6 +287,7 @@ export const App: React.FC = () => {
     setSelectedFinding(null);
     setLastVerificationResult(null);
     setRightPanelTab('findings');
+    setFileName('persisted_scan.py');
     setActiveTab('workspace');
   };
 
@@ -262,7 +310,7 @@ export const App: React.FC = () => {
     setLastVerificationResult(null);
 
     try {
-      const response = await analyzeCode(code, 'submission.py', enableRuff, enableBandit);
+      const response = await analyzeCode(code, fileName, enableRuff, enableBandit);
       setResult(response);
       setRightPanelTab('findings');
       // Refresh history silently
@@ -349,183 +397,235 @@ export const App: React.FC = () => {
           setShowAuthModal(true);
         }}
         onLogout={handleLogout}
+        themePreference={themePreference}
+        effectiveTheme={effectiveTheme}
+        onThemeChange={handleThemeChange}
       />
 
-      {/* Main Views */}
-      {activeTab === 'workspace' && (
-        <main className="workspace-3panel-layout">
-          {/* Panel 1: Left Navigation & File Tree Sidebar */}
-          <WorkspaceSidebar
-            isOpen={sidebarOpen}
-            onToggle={() => setSidebarOpen((prev) => !prev)}
-            fileName="submission.py"
-            lineCount={lineCount}
-            byteSize={byteSize}
-            onLoadSample={handleLoadSample}
-            recentScans={history}
-            onSelectScan={handleSelectPastScan}
-            onNewAnalysis={handleNewAnalysis}
-            enableRuff={enableRuff}
-            enableBandit={enableBandit}
-          />
-
-          {/* Panel 2: Center Code Editor */}
-          <div className="workspace-center-panel">
-            {error && (
-              <div className="alert-banner alert-error" role="alert">
-                <AlertTriangle size={18} />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <CodeEditor
-              code={code}
-              setCode={setCode}
-              onAnalyze={handleAnalyze}
-              isAnalyzing={isAnalyzing}
+      {/* Main Views with Motion Transition */}
+      <AnimatePresence mode="wait">
+        {activeTab === 'workspace' && (
+          <motion.main
+            key="workspace"
+            className="workspace-3panel-layout"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+          >
+            {/* Panel 1: Left Navigation & File Tree Sidebar */}
+            <WorkspaceSidebar
+              isOpen={sidebarOpen}
+              onToggle={() => setSidebarOpen((prev) => !prev)}
+              fileName={fileName}
+              lineCount={lineCount}
+              byteSize={byteSize}
               onLoadSample={handleLoadSample}
+              recentScans={history}
+              onSelectScan={handleSelectPastScan}
+              onNewAnalysis={handleNewAnalysis}
+              enableRuff={enableRuff}
+              enableBandit={enableBandit}
+            />
+
+            {/* Panel 2: Center Code Editor */}
+            <div className="workspace-center-panel">
+              {error && (
+                <div className="alert-banner alert-error" role="alert">
+                  <AlertTriangle size={18} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <CodeEditor
+                code={code}
+                setCode={setCode}
+                onAnalyze={handleAnalyze}
+                isAnalyzing={isAnalyzing}
+                onLoadSample={handleLoadSample}
+                enableRuff={enableRuff}
+                setEnableRuff={setEnableRuff}
+                enableBandit={enableBandit}
+                setEnableBandit={setEnableBandit}
+                fileName={fileName}
+                onFileNameChange={setFileName}
+                findings={result?.findings || []}
+                onSelectLineFinding={(line) => {
+                  setSelectedLine(line === selectedLine ? null : line);
+                  const matching = result?.findings.find((f) => f.line === line);
+                  if (matching) {
+                    setSelectedFinding(matching);
+                    setRightPanelTab('inspector');
+                  }
+                }}
+              />
+            </div>
+
+            {/* Panel 3: Right Findings & Fix Verification Panel */}
+            <div className="workspace-right-panel panel-card">
+              {/* Right Panel Header Tabs */}
+              <div className="panel-header" style={{ padding: '8px 14px' }}>
+                <div className="right-panel-tab-group">
+                  <button
+                    type="button"
+                    className={`right-tab-btn ${rightPanelTab === 'findings' ? 'active' : ''}`}
+                    onClick={() => setRightPanelTab('findings')}
+                  >
+                    <ListFilter size={14} />
+                    <span>Findings</span>
+                    {result && (
+                      <span className="tab-count-badge">
+                        {result.findings.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`right-tab-btn ${rightPanelTab === 'inspector' ? 'active' : ''}`}
+                    onClick={() => setRightPanelTab('inspector')}
+                  >
+                    <Wrench size={14} />
+                    <span>Explain · Fix · Verify</span>
+                    {selectedFinding && (
+                      <span className="tab-active-dot" />
+                    )}
+                  </button>
+                </div>
+
+                {selectedLine && (
+                  <button
+                    type="button"
+                    className="btn-ghost-sm"
+                    onClick={() => {
+                      setSelectedLine(null);
+                      setSelectedFinding(null);
+                    }}
+                    title="Clear line filter"
+                  >
+                    Clear Line {selectedLine}
+                  </button>
+                )}
+              </div>
+
+              {/* Content View Based on Tab */}
+              {rightPanelTab === 'findings' ? (
+                <>
+                  {result && (
+                    <FindingsSummary
+                      summary={result.summary}
+                      executionTimeMs={result.execution_time_ms}
+                    />
+                  )}
+                  <FindingsList
+                    findings={result?.findings || []}
+                    scanners={result?.scanners || []}
+                    hasScanned={result !== null}
+                    selectedLine={selectedLine}
+                    onSelectFinding={handleSelectFinding}
+                    selectedFindingId={selectedFinding?.id}
+                    onAskAIAboutFinding={handleAskAIAboutFinding}
+                  />
+                </>
+              ) : (
+                <FixVerificationPanel
+                  finding={selectedFinding}
+                  onClose={() => setRightPanelTab('findings')}
+                  onApplyFixSnippet={handleApplyFixSnippet}
+                  onVerifyFix={handleVerifyFix}
+                  isVerifying={isVerifying}
+                  lastVerificationResult={lastVerificationResult}
+                  onClearVerificationResult={() => setLastVerificationResult(null)}
+                  onAskAIAboutFinding={handleAskAIAboutFinding}
+                />
+              )}
+            </div>
+          </motion.main>
+        )}
+
+        {/* AI Assistant Tab View */}
+        {activeTab === 'assistant' && (
+          <motion.div
+            key="assistant"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
+          >
+            <AssistantView
+              currentUser={currentUser}
+              onRequireAuth={() => {
+                setAuthModalMode('login');
+                setShowAuthModal(true);
+              }}
+              pendingFindingContext={pendingFindingContext}
+              onClearPendingFinding={() => setPendingFindingContext(null)}
+            />
+          </motion.div>
+        )}
+
+        {/* Developer Analytics Dashboard */}
+        {activeTab === 'dashboard' && (
+          <motion.div
+            key="dashboard"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            style={{ flex: 1 }}
+          >
+            <DashboardView
+              metrics={metrics}
+              loadingMetrics={loadingMetrics}
+              onSelectScan={handleSelectPastScan}
+              onGoToWorkspace={() => setActiveTab('workspace')}
+            />
+          </motion.div>
+        )}
+
+        {/* Isolated Scan History */}
+        {activeTab === 'history' && (
+          <motion.div
+            key="history"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            style={{ flex: 1 }}
+          >
+            <HistoryView
+              history={history}
+              loadingHistory={loadingHistory}
+              onSelectScan={handleSelectPastScan}
+              onRefresh={loadHistory}
+            />
+          </motion.div>
+        )}
+
+        {/* System Settings & Telemetry */}
+        {activeTab === 'settings' && (
+          <motion.div
+            key="settings"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            style={{ flex: 1 }}
+          >
+            <SettingsView
+              settings={settings}
+              loadingSettings={loadingSettings}
               enableRuff={enableRuff}
               setEnableRuff={setEnableRuff}
               enableBandit={enableBandit}
               setEnableBandit={setEnableBandit}
-              findings={result?.findings || []}
-              onSelectLineFinding={(line) => {
-                setSelectedLine(line === selectedLine ? null : line);
-                const matching = result?.findings.find((f) => f.line === line);
-                if (matching) {
-                  setSelectedFinding(matching);
-                  setRightPanelTab('inspector');
-                }
-              }}
+              themePreference={themePreference}
+              onThemeChange={handleThemeChange}
             />
-          </div>
-
-          {/* Panel 3: Right Findings & Fix Verification Panel */}
-          <div className="workspace-right-panel panel-card">
-            {/* Right Panel Header Tabs */}
-            <div className="panel-header" style={{ padding: '8px 14px' }}>
-              <div className="right-panel-tab-group">
-                <button
-                  type="button"
-                  className={`right-tab-btn ${rightPanelTab === 'findings' ? 'active' : ''}`}
-                  onClick={() => setRightPanelTab('findings')}
-                >
-                  <ListFilter size={14} />
-                  <span>Findings</span>
-                  {result && (
-                    <span className="tab-count-badge">
-                      {result.findings.length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  className={`right-tab-btn ${rightPanelTab === 'inspector' ? 'active' : ''}`}
-                  onClick={() => setRightPanelTab('inspector')}
-                >
-                  <Wrench size={14} style={{ color: 'var(--color-amber)' }} />
-                  <span>Explain · Fix · Verify</span>
-                  {selectedFinding && (
-                    <span className="tab-active-dot" />
-                  )}
-                </button>
-              </div>
-
-              {selectedLine && (
-                <button
-                  type="button"
-                  className="btn-ghost-sm"
-                  onClick={() => {
-                    setSelectedLine(null);
-                    setSelectedFinding(null);
-                  }}
-                  title="Clear line filter"
-                >
-                  Clear Line {selectedLine}
-                </button>
-              )}
-            </div>
-
-            {/* Content View Based on Tab */}
-            {rightPanelTab === 'findings' ? (
-              <>
-                {result && (
-                  <FindingsSummary
-                    summary={result.summary}
-                    executionTimeMs={result.execution_time_ms}
-                  />
-                )}
-                <FindingsList
-                  findings={result?.findings || []}
-                  scanners={result?.scanners || []}
-                  hasScanned={result !== null}
-                  selectedLine={selectedLine}
-                  onSelectFinding={handleSelectFinding}
-                  selectedFindingId={selectedFinding?.id}
-                  onAskAIAboutFinding={handleAskAIAboutFinding}
-                />
-              </>
-            ) : (
-              <FixVerificationPanel
-                finding={selectedFinding}
-                onClose={() => setRightPanelTab('findings')}
-                onApplyFixSnippet={handleApplyFixSnippet}
-                onVerifyFix={handleVerifyFix}
-                isVerifying={isVerifying}
-                lastVerificationResult={lastVerificationResult}
-                onClearVerificationResult={() => setLastVerificationResult(null)}
-                onAskAIAboutFinding={handleAskAIAboutFinding}
-              />
-            )}
-          </div>
-        </main>
-      )}
-
-      {/* AI Assistant Tab View */}
-      {activeTab === 'assistant' && (
-        <AssistantView
-          currentUser={currentUser}
-          onRequireAuth={() => {
-            setAuthModalMode('login');
-            setShowAuthModal(true);
-          }}
-          pendingFindingContext={pendingFindingContext}
-          onClearPendingFinding={() => setPendingFindingContext(null)}
-        />
-      )}
-
-      {/* Developer Analytics Dashboard */}
-      {activeTab === 'dashboard' && (
-        <DashboardView
-          metrics={metrics}
-          loadingMetrics={loadingMetrics}
-          onSelectScan={handleSelectPastScan}
-          onGoToWorkspace={() => setActiveTab('workspace')}
-        />
-      )}
-
-      {/* Isolated Scan History */}
-      {activeTab === 'history' && (
-        <HistoryView
-          history={history}
-          loadingHistory={loadingHistory}
-          onSelectScan={handleSelectPastScan}
-          onRefresh={loadHistory}
-        />
-      )}
-
-      {/* System Settings & Telemetry */}
-      {activeTab === 'settings' && (
-        <SettingsView
-          settings={settings}
-          loadingSettings={loadingSettings}
-          enableRuff={enableRuff}
-          setEnableRuff={setEnableRuff}
-          enableBandit={enableBandit}
-          setEnableBandit={setEnableBandit}
-        />
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Global Scan Comparison Modal */}
       <ScanComparisonModal
@@ -567,7 +667,7 @@ export const App: React.FC = () => {
           </span>
         </div>
         <div style={{ whiteSpace: 'nowrap', color: 'var(--text-dim)', fontSize: '0.73rem' }}>
-          CodeGuard AI 2.1 · Explain. Fix. Verify. · Ruff & Bandit AST · OpenAI API
+          CodeGuard AI 2.2 · Explain. Fix. Verify. · Ruff & Bandit AST · OpenAI API
         </div>
       </footer>
     </div>

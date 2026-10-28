@@ -124,7 +124,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           setErrorMessage(err.message || 'Authentication failed.');
         }
       } else if (err instanceof TypeError && err.message.includes('fetch')) {
-        setErrorMessage('Backend service is unreachable. Please ensure the CodeGuard server is running on port 8000.');
+        setErrorMessage('Backend service is unreachable. Please ensure the CodeGuard server is running on port 8001.');
       } else if (err instanceof Error) {
         setErrorMessage(err.message);
       } else {
@@ -143,9 +143,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <div className="auth-brand-badge">
             <ShieldCheck size={28} className="auth-shield-icon" />
           </div>
-          <h1 className="auth-title">CODEGUARD AI 2.1</h1>
-          <p className="auth-subtitle">EXPLAIN. FIX. VERIFY.</p>
-          <div className="auth-edition-tag">INDUSTRIAL PRECISION & SECURITY SUITE</div>
+          <h1 className="auth-title">CODEGUARD AI 2.2</h1>
+          <p className="auth-subtitle">EXPLAIN · FIX · VERIFY</p>
+          <div className="auth-edition-tag">DEVELOPER SECURITY & ANALYSIS ENGINE</div>
         </div>
 
         {/* Mode Switcher Tabs */}

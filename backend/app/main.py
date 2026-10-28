@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
     FastAPI lifespan context manager.
     Runs schema migrations on startup, and cleanup on shutdown.
     """
-    logger.info("Starting CodeGuard AI Backend v2.1...")
+    logger.info("Starting CodeGuard AI Backend v2.2...")
     init_db()
     yield
     logger.info("CodeGuard AI Backend shutdown complete.")
@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="CodeGuard AI API",
     description="Production-grade Python static code analysis & security review engine with OpenAI Assistant.",
-    version="2.1.0",
+    version="2.2.0",
     lifespan=lifespan
 )
 
@@ -87,7 +87,7 @@ def root_status():
     return {
         "name": "CodeGuard AI",
         "description": "Python Code Quality & Security Static Analysis Service",
-        "version": "1.1.0",
+        "version": "2.2.0",
         "documentation": "/docs",
         "health": "/api/v1/health"
     }
@@ -95,4 +95,4 @@ def root_status():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8001, reload=True)

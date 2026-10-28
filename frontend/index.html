@@ -3,12 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CodeGuard AI | Python Code Review & Security Analysis</title>
-    <meta name="description" content="AI-powered developer dashboard for Python code quality and security static analysis powered by Ruff and Bandit." />
+    <title>CodeGuard AI v2.2 | Production Python Static Analysis & Security Engine</title>
+    <meta name="description" content="CodeGuard AI v2.2 - Professional Python static code analysis, security scanning with Bandit & Ruff, Explain-Fix-Verify remediation, and AI mentor." />
     <!-- Modern developer fonts: Inter for UI and JetBrains Mono for Code -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+      (function() {
+        try {
+          var stored = localStorage.getItem('codeguard_theme');
+          var theme = 'light';
+          if (stored === 'light' || stored === 'dark') {
+            theme = stored;
+          } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+            theme = 'light';
+          }
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.setAttribute('data-theme-preference', stored || 'light');
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

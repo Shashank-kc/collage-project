@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import type { Finding, ScannerTelemetry } from '../types';
+import type { Finding, FindingSeverity, ScannerTelemetry } from '../types';
 import {
   Shield,
   Sparkles,
@@ -12,7 +12,11 @@ import {
   Wrench,
   ChevronRight,
   Bot,
+  ShieldAlert,
+  Info,
+  X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 
 interface FindingsListProps {
   findings: Finding[];
@@ -24,15 +28,57 @@ interface FindingsListProps {
   onAskAIAboutFinding?: (finding: Finding) => void;
 }
 
-type FilterCategory = 'all' | 'security' | 'quality' | 'high_critical' | 'ruff' | 'bandit';
+type FilterCategory = 'all' | 'security' | 'quality' | 'high_critical' | 'medium' | 'low';
 type SortOption = 'line' | 'severity' | 'tool';
 
-const SEVERITY_WEIGHT: Record<string, number> = {
+const SEVERITY_WEIGHT: Record<FindingSeverity, number> = {
   CRITICAL: 5,
   HIGH: 4,
   MEDIUM: 3,
   LOW: 2,
   INFO: 1,
+};
+
+// Render accessible severity indicator combining icon + text
+export const renderSeverityBadge = (severity: FindingSeverity) => {
+  switch (severity) {
+    case 'CRITICAL':
+      return (
+        <span className="severity-badge sev-CRITICAL" title="Critical Security Vulnerability">
+          <ShieldAlert size={12} aria-hidden="true" />
+          <span>CRITICAL</span>
+        </span>
+      );
+    case 'HIGH':
+      return (
+        <span className="severity-badge sev-HIGH" title="High Severity Defect">
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>HIGH</span>
+        </span>
+      );
+    case 'MEDIUM':
+      return (
+        <span className="severity-badge sev-MEDIUM" title="Medium Severity Finding">
+          <AlertCircle size={12} aria-hidden="true" />
+          <span>MEDIUM</span>
+        </span>
+      );
+    case 'LOW':
+      return (
+        <span className="severity-badge sev-LOW" title="Low Severity Finding">
+          <CheckCircle2 size={12} aria-hidden="true" />
+          <span>LOW</span>
+        </span>
+      );
+    case 'INFO':
+    default:
+      return (
+        <span className="severity-badge sev-INFO" title="Informational Finding">
+          <Info size={12} aria-hidden="true" />
+          <span>INFO</span>
+        </span>
+      );
+  }
 };
 
 export const FindingsList: React.FC<FindingsListProps> = ({
@@ -55,6 +101,8 @@ export const FindingsList: React.FC<FindingsListProps> = ({
   const highCriticalCount = findings.filter(
     (f) => f.severity === 'CRITICAL' || f.severity === 'HIGH'
   ).length;
+  const mediumCount = findings.filter((f) => f.severity === 'MEDIUM').length;
+  const lowCount = findings.filter((f) => f.severity === 'LOW' || f.severity === 'INFO').length;
 
   const filteredAndSortedFindings = useMemo(() => {
     let result = findings.filter((f) => {
@@ -63,7 +111,7 @@ export const FindingsList: React.FC<FindingsListProps> = ({
         return false;
       }
 
-      // Category / Tool filter
+      // Category / Severity filter
       if (activeFilter === 'security' && f.category !== 'security') return false;
       if (
         activeFilter === 'quality' &&
@@ -76,8 +124,12 @@ export const FindingsList: React.FC<FindingsListProps> = ({
       if (activeFilter === 'high_critical' && f.severity !== 'CRITICAL' && f.severity !== 'HIGH') {
         return false;
       }
-      if (activeFilter === 'ruff' && f.tool !== 'ruff') return false;
-      if (activeFilter === 'bandit' && f.tool !== 'bandit') return false;
+      if (activeFilter === 'medium' && f.severity !== 'MEDIUM') {
+        return false;
+      }
+      if (activeFilter === 'low' && f.severity !== 'LOW' && f.severity !== 'INFO') {
+        return false;
+      }
 
       // Text search
       if (searchQuery.trim()) {
@@ -150,27 +202,38 @@ export const FindingsList: React.FC<FindingsListProps> = ({
 
       {/* Filter & Search Bar */}
       {hasScanned && findings.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+        <div className="findings-filter-header">
           {/* Top Row: Search input & Sort dropdown */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <div style={{ position: 'relative', flex: 1 }}>
-              <Search size={13} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
-              <input
-                type="text"
-                placeholder="Search rule ID, message, or keyword..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+              <Search
+                size={13}
                 style={{
-                  width: '100%',
-                  backgroundColor: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '5px 8px 5px 30px',
-                  fontSize: '0.78rem',
-                  color: 'var(--text-main)',
-                  outline: 'none',
+                  position: 'absolute',
+                  left: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-dim)',
                 }}
               />
+              <input
+                type="text"
+                placeholder="Filter by rule ID, message, or keyword..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="search-input"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', padding: '2px' }}
+                  onClick={() => setSearchQuery('')}
+                  title="Clear search"
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -178,27 +241,18 @@ export const FindingsList: React.FC<FindingsListProps> = ({
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                style={{
-                  backgroundColor: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '4px 8px',
-                  fontSize: '0.76rem',
-                  color: 'var(--text-main)',
-                  outline: 'none',
-                  cursor: 'pointer',
-                }}
+                className="select-sort"
                 aria-label="Sort findings"
               >
-                <option value="line">Sort: Line (asc)</option>
-                <option value="severity">Sort: Severity (high to low)</option>
-                <option value="tool">Sort: Tool engine</option>
+                <option value="line">Line (Asc)</option>
+                <option value="severity">Severity (High to Low)</option>
+                <option value="tool">Analysis Engine</option>
               </select>
             </div>
           </div>
 
           {/* Bottom Row: Category Pills */}
-          <div className="filter-bar" style={{ padding: 0, border: 'none' }}>
+          <div className="filter-bar" style={{ padding: '6px 0 0 0', border: 'none' }}>
             {selectedLine && (
               <button
                 type="button"
@@ -246,9 +300,33 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                 className={`filter-pill ${activeFilter === 'high_critical' && !selectedLine ? 'active' : ''}`}
                 onClick={() => setActiveFilter('high_critical')}
               >
-                <span style={{ color: 'var(--color-danger)' }}>●</span>
-                <span>High / Critical</span>
+                <ShieldAlert size={12} style={{ color: 'var(--color-danger)' }} />
+                <span>Critical / High</span>
                 <span className="pill-count">{highCriticalCount}</span>
+              </button>
+            )}
+
+            {mediumCount > 0 && (
+              <button
+                type="button"
+                className={`filter-pill ${activeFilter === 'medium' && !selectedLine ? 'active' : ''}`}
+                onClick={() => setActiveFilter('medium')}
+              >
+                <AlertCircle size={12} style={{ color: 'var(--color-warning)' }} />
+                <span>Medium</span>
+                <span className="pill-count">{mediumCount}</span>
+              </button>
+            )}
+
+            {lowCount > 0 && (
+              <button
+                type="button"
+                className={`filter-pill ${activeFilter === 'low' && !selectedLine ? 'active' : ''}`}
+                onClick={() => setActiveFilter('low')}
+              >
+                <CheckCircle2 size={12} style={{ color: 'var(--color-success)' }} />
+                <span>Low / Info</span>
+                <span className="pill-count">{lowCount}</span>
               </button>
             )}
           </div>
@@ -263,8 +341,8 @@ export const FindingsList: React.FC<FindingsListProps> = ({
             <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.96rem' }}>
               Workspace Ready
             </div>
-            <p style={{ fontSize: '0.82rem', maxWidth: '340px' }}>
-              Paste or edit your Python code in the center editor and click <strong>Analyze Code</strong> to inspect AST structures with Ruff and Bandit.
+            <p style={{ fontSize: '0.82rem', maxWidth: '340px', color: 'var(--text-muted)' }}>
+              Write or paste Python code in the center editor and click <strong>Start Security Scan</strong> to inspect AST structures with Ruff and Bandit.
             </p>
           </div>
         ) : findings.length === 0 ? (
@@ -273,34 +351,48 @@ export const FindingsList: React.FC<FindingsListProps> = ({
             <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '1rem' }}>
               No Issues Detected!
             </div>
-            <p style={{ fontSize: '0.82rem', maxWidth: '340px' }}>
-              Both Ruff and Bandit scanned this submission without discovering any security flaws or PEP-8 quality defects.
+            <p style={{ fontSize: '0.82rem', maxWidth: '340px', color: 'var(--text-muted)' }}>
+              Both Ruff and Bandit scanned this code submission without discovering any security flaws or PEP-8 quality defects.
             </p>
           </div>
         ) : filteredAndSortedFindings.length === 0 ? (
           <div className="empty-state">
             <AlertCircle size={36} style={{ color: 'var(--text-dim)' }} />
             <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>No matching findings</div>
-            <p style={{ fontSize: '0.82rem' }}>Adjust your search query or reset filter to view all results.</p>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Adjust your search query or reset the filter pill to view all results.
+            </p>
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              style={{ marginTop: '10px' }}
+              onClick={() => {
+                setActiveFilter('all');
+                setSearchQuery('');
+              }}
+            >
+              Reset Filters
+            </button>
           </div>
         ) : (
           filteredAndSortedFindings.map((finding) => {
             const isSelected = selectedFindingId === finding.id;
 
             return (
-              <div
+              <motion.div
                 key={finding.id}
                 className={`finding-card ${isSelected ? 'selected' : ''}`}
                 onClick={() => onSelectFinding?.(finding)}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.15 }}
               >
                 {/* Finding Header */}
                 <div className="finding-card-header">
                   <div className="finding-title-group">
                     <span className={`tool-tag ${finding.tool}`}>{finding.tool}</span>
                     <span className="rule-code">{finding.rule_id}</span>
-                    <span className={`severity-badge sev-${finding.severity}`}>
-                      {finding.severity}
-                    </span>
+                    {renderSeverityBadge(finding.severity)}
                   </div>
 
                   {finding.line !== null && finding.line !== undefined && (
@@ -311,33 +403,41 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                   )}
                 </div>
 
-                {/* Message */}
+                {/* Finding Message */}
                 <div className="finding-message">{finding.message}</div>
 
-                {/* Code Snippet */}
+                {/* Code Snippet Box */}
                 {finding.code_snippet && (
                   <pre className="snippet-box">
                     <code>{finding.code_snippet}</code>
                   </pre>
                 )}
 
-                {/* Educational Preview */}
+                {/* Educational Preview (Why this matters) */}
                 {finding.why_it_matters && (
                   <div className="detail-section-box why" style={{ padding: '8px 10px', fontSize: '0.78rem' }}>
                     <div className="detail-box-title">
                       <AlertTriangle size={12} />
-                      <span>Why This Matters</span>
+                      <span>Security & Quality Impact</span>
                     </div>
-                    <div className="detail-box-text" style={{ WebkitLineClamp: 2, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    <div
+                      className="detail-box-text"
+                      style={{
+                        WebkitLineClamp: 2,
+                        display: '-webkit-box',
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
                       {finding.why_it_matters}
                     </div>
                   </div>
                 )}
 
-                {/* Action Footer: Inspect & Verify Fix */}
+                {/* Card Action Footer */}
                 <div className="finding-card-footer">
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                    {finding.safer_example ? 'Fix template available' : 'Advisory guidance'}
+                    {finding.safer_example ? 'Fix template ready' : 'Security advisory'}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -349,10 +449,10 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                           e.stopPropagation();
                           onAskAIAboutFinding(finding);
                         }}
-                        title="Ask AI Assistant about this finding"
+                        title="Open AI Security Assistant with this finding's context"
                         style={{ fontSize: '0.72rem', padding: '4px 8px' }}
                       >
-                        <Bot size={12} style={{ color: 'var(--color-amber)' }} />
+                        <Bot size={12} style={{ color: 'var(--color-primary)' }} />
                         <span>Ask AI</span>
                       </button>
                     )}
@@ -364,7 +464,7 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                         e.stopPropagation();
                         onSelectFinding?.(finding);
                       }}
-                      title="Inspect root cause and verify remediation fix"
+                      title="Inspect root cause, review remediation diff, and verify fix"
                     >
                       <Wrench size={12} />
                       <span>Explain · Fix · Verify</span>
@@ -372,7 +472,7 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                     </button>
                   </div>
                 </div>
-              </div>
+              </motion.div>
             );
           })
         )}

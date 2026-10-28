@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AnalysisSummary } from '../types';
-import { Shield, Sparkles, Clock, HelpCircle } from 'lucide-react';
+import { Sparkles, Clock, HelpCircle, ShieldAlert } from 'lucide-react';
+import { motion } from 'motion/react';
 
 interface FindingsSummaryProps {
   summary: AnalysisSummary;
@@ -9,7 +10,12 @@ interface FindingsSummaryProps {
 
 export const FindingsSummary: React.FC<FindingsSummaryProps> = ({ summary, executionTimeMs }) => {
   return (
-    <div className="metrics-row">
+    <motion.div
+      className="metrics-row"
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+    >
       {/* Code Health Grade & Score */}
       <div className="metric-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -42,7 +48,7 @@ export const FindingsSummary: React.FC<FindingsSummaryProps> = ({ summary, execu
           >
             {summary.security_findings}
           </div>
-          <Shield
+          <ShieldAlert
             size={18}
             style={{
               color: summary.security_findings > 0 ? 'var(--color-danger)' : 'var(--color-success)',
@@ -65,7 +71,7 @@ export const FindingsSummary: React.FC<FindingsSummaryProps> = ({ summary, execu
           >
             {summary.quality_findings}
           </div>
-          <Sparkles size={18} style={{ color: 'var(--color-violet)', marginLeft: 'auto' }} />
+          <Sparkles size={18} style={{ color: 'var(--color-primary)', marginLeft: 'auto' }} />
         </div>
         <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
           Ruff AST & PEP 8
@@ -94,9 +100,9 @@ export const FindingsSummary: React.FC<FindingsSummaryProps> = ({ summary, execu
           </div>
         </div>
         <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-          Pipeline execution
+          AST scan pipeline
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };

@@ -149,11 +149,14 @@ export interface FindingExplanationResponse {
   disclaimer: string;
 }
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface User {
   id: number;
   email: string;
   full_name: string;
   created_at: string;
+  theme_preference?: ThemeMode;
 }
 
 export interface AuthSuccessResponse {

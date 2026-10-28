@@ -64,6 +64,20 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     created_at: str
+    theme_preference: str = Field(default="system", description="User UI theme preference: light, dark, or system")
+
+
+class ThemeUpdateRequest(BaseModel):
+    """Request payload to update user theme preference."""
+    theme_preference: str = Field(..., description="Theme setting: 'light', 'dark', or 'system'")
+
+    @field_validator("theme_preference")
+    @classmethod
+    def validate_theme(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if clean not in ("light", "dark", "system"):
+            raise ValueError("Theme preference must be 'light', 'dark', or 'system'.")
+        return clean
 
 
 class AuthSuccessResponse(BaseModel):

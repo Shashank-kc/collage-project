@@ -10,8 +10,14 @@ import shutil
 import sys
 from typing import List
 
-# Base directories
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+try:
+    from dotenv import load_dotenv
+    # Base directories
+    BACKEND_DIR = Path(__file__).resolve().parent.parent
+    load_dotenv(BACKEND_DIR / ".env")
+    load_dotenv(BACKEND_DIR.parent / ".env")
+except ImportError:
+    BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 # Database configuration
 DATABASE_PATH = BACKEND_DIR / "codeguard.db"

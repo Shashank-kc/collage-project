@@ -30,7 +30,7 @@ from app.config import (
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_INSTRUCTIONS = """You are CodeGuard AI 2.1, an industrial-precision Python security and code quality mentor.
+SYSTEM_INSTRUCTIONS = """You are CodeGuard AI 2.2, an industrial-precision Python security and code quality mentor.
 Product Tagline: EXPLAIN. FIX. VERIFY.
 
 CORE CAPABILITIES:
@@ -61,17 +61,23 @@ class OpenAIService:
         self._client: Optional[OpenAI] = None
 
     @property
+    def api_key(self) -> str:
+        """Dynamically retrieves active OpenAI API key from environment or config."""
+        return os.getenv("OPENAI_API_KEY", self._api_key or "").strip()
+
+    @property
     def is_configured(self) -> bool:
         """Returns True if a non-empty OpenAI API key is present."""
-        return bool(self._api_key and self._api_key.strip())
+        return bool(self.api_key)
 
     def _get_client(self) -> OpenAI:
         """Initializes or returns the official OpenAI client instance."""
-        if not self.is_configured:
+        current_key = self.api_key
+        if not current_key:
             raise ValueError("OPENAI_API_KEY is not configured on the server.")
-        if self._client is None:
+        if self._client is None or getattr(self._client, "api_key", None) != current_key:
             self._client = OpenAI(
-                api_key=self._api_key.strip(),
+                api_key=current_key,
                 timeout=float(AI_TIMEOUT_SECONDS)
             )
         return self._client

@@ -14,6 +14,8 @@ import {
   ArrowRight,
   ShieldCheck,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { renderSeverityBadge } from './FindingsList';
 
 interface FixVerificationPanelProps {
   finding: Finding | null;
@@ -42,12 +44,12 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
   if (!finding) {
     return (
       <div className="fix-panel-empty">
-        <ShieldCheck size={44} style={{ color: 'var(--color-primary-electric)', opacity: 0.8 }} />
+        <ShieldCheck size={44} style={{ color: 'var(--color-primary)', opacity: 0.8 }} />
         <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-main)', marginTop: '8px' }}>
           Explain · Fix · Verify Engine
         </div>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', maxWidth: '280px', textAlign: 'center', lineHeight: 1.5 }}>
-          Select any finding from the list or click a line marker in the code gutter to inspect the root cause, review remediation diffs, and verify fixes.
+          Select any finding from the list or click a line gutter marker in the code editor to inspect root causes, review remediation diffs, and verify fixes.
         </p>
       </div>
     );
@@ -68,7 +70,12 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
   const isCurrentResult = lastVerificationResult?.rule_id.toUpperCase() === finding.rule_id.toUpperCase();
 
   return (
-    <div className="fix-panel-container">
+    <motion.div
+      className="fix-panel-container"
+      initial={{ opacity: 0, x: 8 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.15 }}
+    >
       {/* Header */}
       <div className="fix-panel-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -76,9 +83,7 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
           <span className="rule-code" style={{ fontSize: '0.88rem', fontWeight: 700 }}>
             {finding.rule_id}
           </span>
-          <span className={`severity-badge sev-${finding.severity}`}>
-            {finding.severity}
-          </span>
+          {renderSeverityBadge(finding.severity)}
           {finding.line && (
             <span className="line-indicator">Line {finding.line}</span>
           )}
@@ -91,7 +96,7 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
             onClearVerificationResult();
             onClose();
           }}
-          title="Close Fix Inspector"
+          title="Close Inspector"
         >
           <RotateCcw size={14} />
         </button>
@@ -100,38 +105,43 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
       {/* Main Scrollable Content */}
       <div className="fix-panel-scroll">
         {/* Verification Status Banner if Re-scan Occurred */}
-        {isCurrentResult && lastVerificationResult && (
-          <div
-            className={`verification-banner status-${lastVerificationResult.status.toLowerCase()}`}
-          >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-              {lastVerificationResult.status === 'RESOLVED' ? (
-                <CheckCircle2 size={20} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
-              ) : lastVerificationResult.status === 'STILL_DETECTED' ? (
-                <AlertTriangle size={20} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
-              ) : (
-                <Info size={20} style={{ color: 'var(--color-primary-electric)', flexShrink: 0 }} />
-              )}
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="verification-status-tag">
-                    {lastVerificationResult.status.replace('_', ' ')}
-                  </span>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 600 }}>
-                    Score Delta: {lastVerificationResult.health_score_delta >= 0 ? '+' : ''}
-                    {lastVerificationResult.health_score_delta} pts
-                  </span>
-                </div>
-                <p style={{ fontSize: '0.78rem', marginTop: '4px', lineHeight: 1.4 }}>
-                  {lastVerificationResult.message}
-                </p>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-                  Prior Health: {lastVerificationResult.prior_score} → New Health: {lastVerificationResult.new_score}
+        <AnimatePresence>
+          {isCurrentResult && lastVerificationResult && (
+            <motion.div
+              className={`verification-banner status-${lastVerificationResult.status.toLowerCase()}`}
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                {lastVerificationResult.status === 'RESOLVED' ? (
+                  <CheckCircle2 size={20} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+                ) : lastVerificationResult.status === 'STILL_DETECTED' ? (
+                  <AlertTriangle size={20} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
+                ) : (
+                  <Info size={20} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                )}
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span className="verification-status-tag">
+                      {lastVerificationResult.status.replace('_', ' ')}
+                    </span>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 600 }}>
+                      Score Delta: {lastVerificationResult.health_score_delta >= 0 ? '+' : ''}
+                      {lastVerificationResult.health_score_delta} pts
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.78rem', marginTop: '4px', lineHeight: 1.4 }}>
+                    {lastVerificationResult.message}
+                  </p>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                    Prior Health: {lastVerificationResult.prior_score} → New Health: {lastVerificationResult.new_score}
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Section 1: What was detected */}
         <div className="explain-section">
@@ -224,7 +234,7 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
                 onClick={() => handleApply(finding.safer_example!)}
                 title="Paste recommended safer pattern into editor"
               >
-                <Sparkles size={12} style={{ color: 'var(--color-primary-electric)' }} />
+                <Sparkles size={12} style={{ color: 'var(--color-primary)' }} />
                 <span>{appliedNotice ? 'Pasted to Editor!' : 'Apply Pattern to Editor'}</span>
               </button>
             </div>
@@ -267,14 +277,16 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
         <div className="explain-section" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 600 }}>
-              <Bot size={15} style={{ color: 'var(--color-amber)' }} />
+              <Bot size={15} style={{ color: 'var(--color-primary)' }} />
               <span>AI Security Mentor</span>
-              <span className="advisory-badge" style={{ backgroundColor: 'var(--color-amber-dim)', color: 'var(--color-amber)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>OPENAI</span>
+              <span className="advisory-badge" style={{ backgroundColor: 'var(--color-primary-dim)', color: 'var(--color-primary)', border: '1px solid var(--border-subtle)' }}>
+                OPENAI ASSISTANT
+              </span>
             </div>
           </div>
 
           <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: '8px 0 10px 0' }}>
-            Open this finding in the dedicated AI Assistant to explore root cause analysis, security implications, and remediation guidance.
+            Open this finding in the dedicated AI Assistant to explore deep root cause analysis, security implications, and customized remediation code.
           </p>
 
           <button
@@ -283,8 +295,8 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
             onClick={() => onAskAIAboutFinding?.(finding)}
             title="Ask AI Assistant about this finding"
           >
-            <Bot size={14} style={{ color: 'var(--color-amber)' }} />
-            <span>Ask AI Assistant About This Finding</span>
+            <Bot size={14} style={{ color: 'var(--color-primary)' }} />
+            <span>Consult AI Security Assistant</span>
             <ArrowRight size={14} />
           </button>
         </div>
@@ -304,6 +316,6 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };

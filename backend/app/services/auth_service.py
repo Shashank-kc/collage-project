@@ -118,7 +118,8 @@ async def get_current_user(request: Request) -> UserResponse:
         id=user_data["id"],
         email=user_data["email"],
         full_name=user_data["full_name"],
-        created_at=user_data["created_at"]
+        created_at=user_data["created_at"],
+        theme_preference=user_data.get("theme_preference", "system")
     )
 
 
@@ -140,5 +141,6 @@ async def get_optional_user(request: Request) -> Optional[UserResponse]:
         id=user_data["id"],
         email=user_data["email"],
         full_name=user_data["full_name"],
-        created_at=user_data["created_at"]
+        created_at=user_data["created_at"],
+        theme_preference=user_data.get("theme_preference", "system")
     )

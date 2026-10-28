@@ -12,6 +12,7 @@ import type {
   ScanComparisonResponse,
   ScanHistoryItem,
   SettingsInfo,
+  ThemeMode,
   User,
   VerifyFixResponse,
 } from '../types';
@@ -86,6 +87,16 @@ export async function fetchCurrentUser(): Promise<User | null> {
   } catch {
     return null;
   }
+}
+
+export async function updateUserThemePreference(theme: ThemeMode): Promise<User> {
+  const response = await fetch(`${API_BASE}/auth/theme`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme_preference: theme }),
+  });
+  return handleResponse<User>(response, 'Failed to update theme preference.');
 }
 
 // =========================================================================

@@ -164,3 +164,57 @@ def test_auth_rate_limiting():
 
     assert exc_info.value.status_code == 429
     assert "Too many authentication attempts" in exc_info.value.detail
+
+
+def test_user_theme_preference_persistence():
+    """Verifies that user theme preference is stored, updated, and validated on the backend."""
+    ts = int(time.time() * 1000)
+    email = f"theme_user_{ts}@codeguard.local"
+    password = "ThemePassword123!"
+
+    # 1. Register user
+    reg = client.post("/api/v1/auth/register", json={
+        "full_name": "Theme Tester",
+        "email": email,
+        "password": password
+    })
+    assert reg.status_code == 201
+    data = reg.json()
+    token = data["token"]
+    assert data["user"]["theme_preference"] == "system"
+
+    # 2. Update theme to dark
+    dark_res = client.put(
+        "/api/v1/auth/theme",
+        json={"theme_preference": "dark"},
+        cookies={"codeguard_session": token}
+    )
+    assert dark_res.status_code == 200
+    assert dark_res.json()["theme_preference"] == "dark"
+
+    # 3. Verify via /auth/me that preference persisted
+    me_res = client.get("/api/v1/auth/me", cookies={"codeguard_session": token})
+    assert me_res.status_code == 200
+    assert me_res.json()["theme_preference"] == "dark"
+
+    # 4. Update theme to light
+    light_res = client.put(
+        "/api/v1/auth/theme",
+        json={"theme_preference": "light"},
+        cookies={"codeguard_session": token}
+    )
+    assert light_res.status_code == 200
+    assert light_res.json()["theme_preference"] == "light"
+
+    # 5. Invalid theme is rejected
+    bad_res = client.put(
+        "/api/v1/auth/theme",
+        json={"theme_preference": "invalid_neon_theme"},
+        cookies={"codeguard_session": token}
+    )
+    assert bad_res.status_code == 422
+
+    # 6. Unauthenticated request rejected
+    anon_client = TestClient(app)
+    anon_res = anon_client.put("/api/v1/auth/theme", json={"theme_preference": "dark"})
+    assert anon_res.status_code == 401

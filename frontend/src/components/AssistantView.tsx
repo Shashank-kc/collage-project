@@ -13,6 +13,7 @@ import {
   Code2,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import {
   fetchAIStatus,
   fetchConversations,
@@ -29,6 +30,7 @@ import type {
   FindingContext,
   User,
 } from '../types';
+import { renderSeverityBadge } from './FindingsList';
 
 interface AssistantViewProps {
   currentUser: User | null;
@@ -193,7 +195,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
 
     if (aiStatus && !aiStatus.available) {
       setErrorBanner(
-        'OpenAI API is currently unavailable because OPENAI_API_KEY is not configured on the server. Please add your key to backend/.env.'
+        'OpenAI API is currently unavailable because OPENAI_API_KEY is not configured on the backend server. Add your key to backend/.env.'
       );
       return;
     }
@@ -291,8 +293,8 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
     },
   ];
 
-  // Safe markdown-to-components parser
-  const renderMessageContent = (content: string, msgId: string) => {
+  // Safe markdown-to-components parser with prominent unverified suggestion distinction
+  const renderMessageContent = (content: string, msgId: string, isAssistant: boolean) => {
     const parts = content.split(/(```[\s\S]*?```)/g);
 
     return parts.map((part, index) => {
@@ -306,12 +308,19 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         return (
           <div key={snippetId} className="ai-code-block">
             <div className="ai-code-header">
-              <span className="ai-code-lang">{lang.toUpperCase()}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="ai-code-lang">{lang.toUpperCase()}</span>
+                {isAssistant && (
+                  <span className="ai-unverified-tag" title="AI proposal - not yet applied or verified by AST engine">
+                    SUGGESTED FIX · UNVERIFIED
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 className="ai-copy-btn"
                 onClick={() => handleCopyCode(codeText, snippetId)}
-                title="Copy code to clipboard"
+                title="Copy suggested code to clipboard"
               >
                 {isCopied ? (
                   <>
@@ -321,7 +330,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 ) : (
                   <>
                     <Copy size={12} />
-                    <span>Copy</span>
+                    <span>Copy Suggestion</span>
                   </>
                 )}
               </button>
@@ -338,7 +347,6 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <div key={`${msgId}_p_${index}`} className="ai-text-block">
           {part.split('\n\n').map((para, pIdx) => {
             if (!para.trim()) return null;
-            // Render headings if starting with #
             if (para.startsWith('### ')) {
               return <h3 key={pIdx} className="ai-h3">{para.replace('### ', '')}</h3>;
             }
@@ -360,13 +368,18 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   };
 
   return (
-    <div className="assistant-workspace-layout">
+    <motion.div
+      className="assistant-workspace-layout"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.15 }}
+    >
       {/* Left Sidebar: Conversation Threads */}
       <aside className="assistant-sidebar">
         <div className="assistant-sidebar-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Bot size={18} style={{ color: 'var(--color-amber)' }} />
-            <span style={{ fontWeight: 700, fontSize: '0.88rem', letterSpacing: '0.04em' }}>
+            <Bot size={18} style={{ color: 'var(--color-primary)' }} />
+            <span style={{ fontWeight: 700, fontSize: '0.84rem', letterSpacing: '0.04em' }}>
               CONVERSATIONS
             </span>
           </div>
@@ -437,11 +450,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 ? 'Connecting to OpenAI...'
                 : aiStatus?.available
                 ? `OpenAI (${aiStatus.model})`
-                : 'OpenAI Offline'}
+                : 'OpenAI API Key Unset'}
             </span>
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-            Official OpenAI SDK · Responses API
+            Official OpenAI Responses API
           </div>
         </div>
       </aside>
@@ -473,10 +486,10 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           {messages.length === 0 && !isSending && (
             <div className="assistant-empty-state">
               <div className="assistant-icon-halo">
-                <Bot size={40} style={{ color: 'var(--color-amber)' }} />
+                <Bot size={40} style={{ color: 'var(--color-primary)' }} />
               </div>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '12px' }}>
-                CodeGuard AI Assistant
+                CodeGuard AI Security Assistant
               </h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '440px', lineHeight: 1.5, marginTop: '6px' }}>
                 Powered by official OpenAI API. Ask security questions, review Ruff & Bandit findings, or explore remediation guidance.
@@ -493,7 +506,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     disabled={isSending}
                   >
                     <div className="starter-prompt-title">
-                      <Sparkles size={13} style={{ color: 'var(--color-amber)', flexShrink: 0 }} />
+                      <Sparkles size={13} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
                       <span>{starter.title}</span>
                     </div>
                     <p className="starter-prompt-body">{starter.prompt}</p>
@@ -529,11 +542,9 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 {/* Finding Context Pill if Attached */}
                 {msg.finding_context && (
                   <div className="msg-finding-pill">
-                    <ShieldAlert size={14} style={{ color: 'var(--color-amber)' }} />
+                    <ShieldAlert size={14} style={{ color: 'var(--color-primary)' }} />
                     <span style={{ fontWeight: 700 }}>{msg.finding_context.rule_id}</span>
-                    <span className={`severity-badge sev-${msg.finding_context.severity}`}>
-                      {msg.finding_context.severity}
-                    </span>
+                    {renderSeverityBadge(msg.finding_context.severity)}
                     <span style={{ color: 'var(--text-dim)' }}>
                       Line {msg.finding_context.line || 1}
                     </span>
@@ -541,7 +552,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 )}
 
                 <div className="msg-body">
-                  {renderMessageContent(msg.content, msg.id)}
+                  {renderMessageContent(msg.content, msg.id, msg.sender === 'assistant')}
                 </div>
               </div>
             </div>
@@ -574,11 +585,9 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           {activeFinding && (
             <div className="active-finding-context-bar">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
-                <ShieldAlert size={15} style={{ color: 'var(--color-amber)', flexShrink: 0 }} />
+                <ShieldAlert size={15} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
                 <span style={{ fontWeight: 700, fontSize: '0.78rem' }}>{activeFinding.rule_id}</span>
-                <span className={`severity-badge sev-${activeFinding.severity}`} style={{ fontSize: '0.68rem', padding: '2px 6px' }}>
-                  {activeFinding.severity}
-                </span>
+                {renderSeverityBadge(activeFinding.severity)}
                 <span className="truncate" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   {activeFinding.message}
                 </span>
@@ -593,7 +602,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     onChange={(e) => setIncludeCodeSnippet(e.target.checked)}
                     className="custom-checkbox"
                   />
-                  <span>Share excerpt ({activeFinding.code_snippet.length} chars)</span>
+                  <span>Share snippet ({activeFinding.code_snippet.length} chars)</span>
                 </label>
               )}
 
@@ -642,11 +651,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           <div className="assistant-privacy-disclaimer">
             <Info size={12} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />
             <span>
-              Advisory AI guidance is purely educational. Verified static AST scan results from Ruff and Bandit govern production security.
+              Advisory AI guidance is educational. Verified static AST scan results from Ruff and Bandit govern production security.
             </span>
           </div>
         </div>
       </main>
-    </div>
+    </motion.div>
   );
 };

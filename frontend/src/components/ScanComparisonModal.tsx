@@ -67,7 +67,7 @@ export const ScanComparisonModal: React.FC<ScanComparisonModalProps> = ({
         {/* Modal Header */}
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <GitCompare size={18} style={{ color: 'var(--color-primary-electric)' }} />
+            <GitCompare size={18} style={{ color: 'var(--color-primary)' }} />
             <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
               Scan Comparison Engine
             </h2>
@@ -108,7 +108,7 @@ export const ScanComparisonModal: React.FC<ScanComparisonModalProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <ArrowRight size={20} style={{ color: 'var(--color-primary-electric)' }} />
+              <ArrowRight size={20} style={{ color: 'var(--color-primary)' }} />
             </div>
 
             {/* Subsequent Scan */}
