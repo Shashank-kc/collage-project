@@ -1,6 +1,7 @@
 import React from 'react';
-import type { SettingsInfo, ThemeMode } from '../types';
+import type { SettingsInfo, ThemeMode, User } from '../types';
 import { Shield, Lock, FileCode, CheckCircle2, Database, Palette, Sun, Moon, Monitor } from 'lucide-react';
+import { SecuritySettingsPanel } from './SecuritySettingsPanel';
 
 interface SettingsViewProps {
   settings: SettingsInfo | null;
@@ -11,6 +12,9 @@ interface SettingsViewProps {
   setEnableBandit: (val: boolean) => void;
   themePreference: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  currentUser: User | null;
+  onUserUpdated: (user: User) => void;
+  onRequireAuth: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -22,6 +26,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   setEnableBandit,
   themePreference,
   onThemeChange,
+  currentUser,
+  onUserUpdated,
+  onRequireAuth,
 }) => {
   if (loadingSettings) {
     return (
@@ -37,6 +44,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="dashboard-view-container">
       <div className="settings-grid">
+        {/* Account Security & Two-Factor Authentication Panel */}
+        <SecuritySettingsPanel
+          currentUser={currentUser}
+          onUserUpdated={onUserUpdated}
+          onRequireAuth={onRequireAuth}
+        />
+
         {/* Left Column: Scanner Options & Execution Controls */}
         <div className="settings-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -119,7 +133,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="settings-desc">Enforced via HTTP 413 Content Too Large</span>
               </div>
               <span style={{ fontWeight: 600, color: 'var(--color-primary)' }}>
-                {settings?.max_code_size_kb || 100} KB
+                {settings?.max_code_size_kb
+                  ? settings.max_code_size_kb >= 1024
+                    ? `${(settings.max_code_size_kb / 1024).toFixed(0)} MB (${settings.max_code_size_kb.toLocaleString()} KB)`
+                    : `${settings.max_code_size_kb} KB`
+                  : '10 MB'}
               </span>
             </div>
 

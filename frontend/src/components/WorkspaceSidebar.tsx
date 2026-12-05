@@ -25,6 +25,7 @@ interface WorkspaceSidebarProps {
   onNewAnalysis: () => void;
   enableRuff: boolean;
   enableBandit: boolean;
+  width?: number;
 }
 
 export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
@@ -39,10 +40,11 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onNewAnalysis,
   enableRuff,
   enableBandit,
+  width = 240,
 }) => {
   if (!isOpen) {
     return (
-      <aside className="workspace-sidebar collapsed" title="Expand Project Explorer">
+      <aside className="workspace-sidebar collapsed" title="Expand Explorer">
         <button
           type="button"
           className="sidebar-toggle-btn"
@@ -59,13 +61,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     );
   }
 
+  // Format byte size
+  const formattedSize =
+    byteSize >= 1024 * 1024
+      ? `${(byteSize / (1024 * 1024)).toFixed(1)} MB`
+      : `${(byteSize / 1024).toFixed(1)} KB`;
+
   return (
-    <aside className="workspace-sidebar open">
+    <aside
+      className="workspace-sidebar open"
+      style={{ width: `${width}px`, minWidth: `${width}px` }}
+    >
       {/* Sidebar Header */}
       <div className="sidebar-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <FolderGit2 size={16} style={{ color: 'var(--color-primary-electric)' }} />
-          <span style={{ fontWeight: 700, fontSize: '0.84rem', letterSpacing: '0.04em' }}>
+          <span style={{ fontWeight: 700, fontSize: '0.82rem', letterSpacing: '0.04em' }}>
             PROJECT EXPLORER
           </span>
         </div>
@@ -80,32 +91,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         </button>
       </div>
 
-      {/* Active File Tree */}
-      <div className="sidebar-section">
-        <div className="sidebar-section-title">ACTIVE WORKSPACE</div>
-        <div className="file-tree-item active">
-          <FileCode2 size={14} style={{ color: 'var(--color-primary-electric)' }} />
-          <div className="file-tree-meta">
-            <span className="file-name">{fileName}</span>
-            <span className="file-stats">
-              {lineCount} lines · {(byteSize / 1024).toFixed(1)} KB
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="btn-ghost-sm"
-          style={{ width: '100%', justifyContent: 'flex-start', marginTop: '6px' }}
-          onClick={onNewAnalysis}
-          title="Clear editor for fresh analysis"
-        >
-          <PlusCircle size={13} style={{ color: 'var(--color-primary)' }} />
-          <span>New Analysis</span>
-        </button>
-      </div>
-
-      {/* Test Scenarios / Samples */}
+      {/* 1. PRESET TEST SUITES */}
       <div className="sidebar-section">
         <div className="sidebar-section-title">PRESET TEST SUITES</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -117,7 +103,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           >
             <ShieldAlert size={14} style={{ color: 'var(--color-danger)', flexShrink: 0 }} />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>Vulnerable Sample</div>
+              <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>Vulnerable Suite</div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
                 SQLi, eval, assert, MD5
               </div>
@@ -132,7 +118,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           >
             <CheckCircle2 size={14} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>Clean / Secure Sample</div>
+              <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>Clean / Secure Suite</div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
                 Type-annotated & hardened
               </div>
@@ -141,34 +127,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         </div>
       </div>
 
-      {/* Active Static Analysis Scanners */}
-      <div className="sidebar-section">
-        <div className="sidebar-section-title">ACTIVE ENGINES</div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div className="engine-status-row">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={13} style={{ color: 'var(--color-primary)' }} />
-              <span style={{ fontSize: '0.78rem' }}>Ruff AST Linter</span>
-            </div>
-            <span className={`engine-badge ${enableRuff ? 'active' : 'disabled'}`}>
-              {enableRuff ? 'ACTIVE' : 'OFF'}
-            </span>
-          </div>
-
-          <div className="engine-status-row">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Shield size={13} style={{ color: 'var(--color-danger)' }} />
-              <span style={{ fontSize: '0.78rem' }}>Bandit Security</span>
-            </div>
-            <span className={`engine-badge ${enableBandit ? 'active' : 'disabled'}`}>
-              {enableBandit ? 'ACTIVE' : 'OFF'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Analysis History */}
-      <div className="sidebar-section" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      {/* 2. RECENT SCANS */}
+      <div className="sidebar-section" style={{ flex: 1, minHeight: '120px', overflowY: 'auto' }}>
         <div className="sidebar-section-title">
           <span>RECENT SCANS</span>
           <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>SQLite</span>
@@ -179,7 +139,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-            {recentScans.slice(0, 5).map((scan) => {
+            {recentScans.slice(0, 6).map((scan) => {
               const time = new Date(scan.timestamp).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -210,6 +170,57 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             })}
           </div>
         )}
+      </div>
+
+      {/* 3. ACTIVE ANALYSIS ENGINES */}
+      <div className="sidebar-section">
+        <div className="sidebar-section-title">ACTIVE ENGINES</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className="engine-status-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Sparkles size={13} style={{ color: 'var(--color-primary)' }} />
+              <span style={{ fontSize: '0.78rem' }}>Ruff AST Linter</span>
+            </div>
+            <span className={`engine-badge ${enableRuff ? 'active' : 'disabled'}`}>
+              {enableRuff ? 'ACTIVE' : 'OFF'}
+            </span>
+          </div>
+
+          <div className="engine-status-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Shield size={13} style={{ color: 'var(--color-danger)' }} />
+              <span style={{ fontSize: '0.78rem' }}>Bandit Security</span>
+            </div>
+            <span className={`engine-badge ${enableBandit ? 'active' : 'disabled'}`}>
+              {enableBandit ? 'ACTIVE' : 'OFF'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. FILE NAVIGATION / ACTIVE WORKSPACE */}
+      <div className="sidebar-section">
+        <div className="sidebar-section-title">FILE NAVIGATION</div>
+        <div className="file-tree-item active">
+          <FileCode2 size={14} style={{ color: 'var(--color-primary-electric)' }} />
+          <div className="file-tree-meta">
+            <span className="file-name" title={fileName}>{fileName}</span>
+            <span className="file-stats">
+              {lineCount} lines · {formattedSize}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="btn-ghost-sm"
+          style={{ width: '100%', justifyContent: 'flex-start', marginTop: '6px' }}
+          onClick={onNewAnalysis}
+          title="Clear editor for fresh analysis"
+        >
+          <PlusCircle size={13} style={{ color: 'var(--color-primary)' }} />
+          <span>New Analysis</span>
+        </button>
       </div>
     </aside>
   );

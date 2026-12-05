@@ -5,6 +5,7 @@ Unit and Integration Tests for CodeGuard AI API Endpoints
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database.session import init_db
+from app.config import MAX_CODE_SIZE_BYTES
 
 # Initialize database schema for tests
 init_db()
@@ -75,7 +76,7 @@ def test_analyze_whitespace_code():
 
 
 def test_analyze_code_exceeding_limit():
-    large_code = "a = 1\n" * 25000  # More than 100 KB
+    large_code = "a = 1\n" * ((MAX_CODE_SIZE_BYTES // 6) + 10)  # Exceeds configurable max limit
     response = client.post("/api/v1/analyze", json={"code": large_code})
     assert response.status_code == 413
 

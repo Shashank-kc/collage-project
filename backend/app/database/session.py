@@ -7,10 +7,11 @@ Enforces multi-user isolation on scans, analytics, and assistant history.
 """
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import json
 import logging
 import sqlite3
-from typing import Generator, List, Optional, Dict, Any
+from typing import Generator, List, Optional, Dict, Any, Tuple
 
 from app.config import DATABASE_PATH
 from app.schemas.analysis import DashboardMetrics, ScanHistoryItem
@@ -88,6 +89,24 @@ def init_db() -> None:
             user_columns = [row["name"] for row in cursor.fetchall()]
             if "theme_preference" not in user_columns:
                 conn.execute("ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'system'")
+            if "role" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+            if "two_factor_enabled" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN two_factor_enabled INTEGER NOT NULL DEFAULT 0")
+            if "two_factor_secret_encrypted" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN two_factor_secret_encrypted TEXT DEFAULT NULL")
+            if "two_factor_pending_secret_encrypted" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN two_factor_pending_secret_encrypted TEXT DEFAULT NULL")
+            if "two_factor_confirmed_at" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN two_factor_confirmed_at TEXT DEFAULT NULL")
+            if "last_accepted_totp_step" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN last_accepted_totp_step INTEGER DEFAULT NULL")
+            if "backup_codes_hashes" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN backup_codes_hashes TEXT DEFAULT NULL")
+            if "failed_2fa_attempts" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN failed_2fa_attempts INTEGER NOT NULL DEFAULT 0")
+            if "two_factor_locked_until" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN two_factor_locked_until TEXT DEFAULT NULL")
         except Exception as exc:
             logger.debug("Users table migration note: %s", exc)
 
@@ -97,11 +116,38 @@ def init_db() -> None:
                 session_id TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL
+                expires_at TEXT NOT NULL,
+                two_factor_verified INTEGER NOT NULL DEFAULT 1,
+                csrf_token TEXT NOT NULL DEFAULT ''
             )
         """)
+        try:
+            s_cursor = conn.execute("PRAGMA table_info(sessions)")
+            session_columns = [row["name"] for row in s_cursor.fetchall()]
+            if "two_factor_verified" not in session_columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN two_factor_verified INTEGER NOT NULL DEFAULT 1")
+            if "csrf_token" not in session_columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN csrf_token TEXT NOT NULL DEFAULT ''")
+        except Exception as exc:
+            logger.debug("Sessions table migration note: %s", exc)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)")
+
+        # 3b. Pre-Authentication Sessions Table (Short-lived restricted 2FA challenge sessions)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pre_auth_sessions (
+                pre_auth_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                purpose TEXT NOT NULL,
+                remember_me INTEGER NOT NULL DEFAULT 0,
+                csrf_token TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                consumed INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pre_auth_user_id ON pre_auth_sessions(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pre_auth_expires_at ON pre_auth_sessions(expires_at)")
 
         # 4. Conversations Table (AI Assistant Threads)
         conn.execute("""
@@ -127,6 +173,10 @@ def init_db() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at ASC)")
+
+        # 6. Initialize CodeGuard Teams Schema (Teams, Roles, Permissions, Storage, Collab, Audits)
+        from app.database.teams_db import init_teams_schema
+        init_teams_schema(conn)
 
     logger.info("SQLite database initialized and migrations applied at: %s", DATABASE_PATH)
 
@@ -329,30 +379,41 @@ def get_dashboard_metrics(user_id: Optional[int] = None) -> DashboardMetrics:
 # USER & SESSION REPOSITORY (ARGON2ID + SECURE COOKIES)
 # =========================================================================
 
-def create_user(email: str, password_hash: str, full_name: str, theme_preference: str = "system") -> Dict[str, Any]:
-    """Persists a new user record with securely hashed password and theme preference."""
+def create_user(
+    email: str,
+    password_hash: str,
+    full_name: str,
+    theme_preference: str = "system",
+    role: str = "user"
+) -> Dict[str, Any]:
+    """Persists a new user record with securely hashed password, role, and theme preference."""
     now_iso = datetime.now(timezone.utc).isoformat()
     theme = theme_preference.lower().strip() if theme_preference in ("light", "dark", "system") else "system"
+    safe_role = role if role in ("user", "admin") else "user"
     with get_db_connection() as conn:
         cursor = conn.execute("""
-            INSERT INTO users (email, password_hash, full_name, created_at, theme_preference)
-            VALUES (?, ?, ?, ?, ?)
-        """, (email.lower().strip(), password_hash, full_name.strip(), now_iso, theme))
+            INSERT INTO users (email, password_hash, full_name, created_at, theme_preference, role)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (email.lower().strip(), password_hash, full_name.strip(), now_iso, theme, safe_role))
         user_id = cursor.lastrowid
         return {
             "id": user_id,
             "email": email.lower().strip(),
             "full_name": full_name.strip(),
             "created_at": now_iso,
-            "theme_preference": theme
+            "theme_preference": theme,
+            "role": safe_role,
+            "two_factor_enabled": False,
         }
 
 
 def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
-    """Retrieves user by normalized email address."""
+    """Retrieves user by normalized email address (internal auth lookup)."""
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT id, email, password_hash, full_name, created_at, theme_preference
+            SELECT id, email, password_hash, full_name, created_at, theme_preference,
+                   role, two_factor_enabled, two_factor_confirmed_at,
+                   failed_2fa_attempts, two_factor_locked_until
             FROM users
             WHERE email = ?
         """, (email.lower().strip(),)).fetchone()
@@ -362,14 +423,17 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     data = dict(row)
     if "theme_preference" not in data or not data["theme_preference"]:
         data["theme_preference"] = "system"
+    data["role"] = data.get("role") or "user"
+    data["two_factor_enabled"] = bool(data.get("two_factor_enabled", 0))
     return data
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
-    """Retrieves safe user profile by ID without password hash."""
+    """Retrieves safe user profile by ID without password hash or TOTP secrets."""
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT id, email, full_name, created_at, theme_preference
+            SELECT id, email, full_name, created_at, theme_preference,
+                   role, two_factor_enabled, two_factor_confirmed_at
             FROM users
             WHERE id = ?
         """, (user_id,)).fetchone()
@@ -379,7 +443,38 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     data = dict(row)
     if "theme_preference" not in data or not data["theme_preference"]:
         data["theme_preference"] = "system"
+    data["role"] = data.get("role") or "user"
+    data["two_factor_enabled"] = bool(data.get("two_factor_enabled", 0))
     return data
+
+
+def get_user_2fa_internal(user_id: int) -> Optional[Dict[str, Any]]:
+    """Retrieves internal 2FA state for verification. Never return directly in API responses."""
+    with get_db_connection() as conn:
+        row = conn.execute("""
+            SELECT id, email, password_hash, full_name, created_at, theme_preference,
+                   role, two_factor_enabled, two_factor_secret_encrypted,
+                   two_factor_pending_secret_encrypted, two_factor_confirmed_at,
+                   last_accepted_totp_step, backup_codes_hashes,
+                   failed_2fa_attempts, two_factor_locked_until
+            FROM users
+            WHERE id = ?
+        """, (user_id,)).fetchone()
+    if not row:
+        return None
+    data = dict(row)
+    data["role"] = data.get("role") or "user"
+    data["two_factor_enabled"] = bool(data.get("two_factor_enabled", 0))
+    return data
+
+
+def set_user_role_internal(user_id: int, role: str) -> bool:
+    """Internal/CLI-only role assignment. Never expose on ordinary user-facing endpoints."""
+    if role not in ("user", "admin"):
+        raise ValueError("Invalid role; must be 'user' or 'admin'.")
+    with get_db_connection() as conn:
+        cursor = conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        return cursor.rowcount > 0
 
 
 def update_user_theme(user_id: int, theme_preference: str) -> bool:
@@ -396,14 +491,184 @@ def update_user_theme(user_id: int, theme_preference: str) -> bool:
         return cursor.rowcount > 0
 
 
-def create_session(session_id: str, user_id: int, expires_at: str) -> None:
-    """Stores an authenticated session token with expiration."""
+def save_pending_totp_secret(user_id: int, encrypted_secret: str) -> bool:
+    """Stores an encrypted unverified TOTP secret pending initial OTP verification."""
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET two_factor_pending_secret_encrypted = ?
+            WHERE id = ?
+        """, (encrypted_secret, user_id))
+        return cursor.rowcount > 0
+
+
+def activate_two_factor(
+    user_id: int,
+    encrypted_secret: str,
+    confirmed_at: str,
+    last_step: int,
+    backup_codes_json: str,
+) -> bool:
+    """Atomically activates 2FA on user account and clears pending setup secret."""
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET two_factor_enabled = 1,
+                two_factor_secret_encrypted = ?,
+                two_factor_pending_secret_encrypted = NULL,
+                two_factor_confirmed_at = ?,
+                last_accepted_totp_step = ?,
+                backup_codes_hashes = ?,
+                failed_2fa_attempts = 0,
+                two_factor_locked_until = NULL
+            WHERE id = ?
+        """, (encrypted_secret, confirmed_at, last_step, backup_codes_json, user_id))
+        return cursor.rowcount > 0
+
+
+def consume_totp_step(user_id: int, step: int) -> bool:
+    """
+    Atomically records an accepted TOTP step for replay prevention.
+    Returns True only if the step is strictly newer than last_accepted_totp_step.
+    """
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET last_accepted_totp_step = ?,
+                failed_2fa_attempts = 0,
+                two_factor_locked_until = NULL
+            WHERE id = ?
+              AND (last_accepted_totp_step IS NULL OR last_accepted_totp_step < ?)
+        """, (step, user_id, step))
+        return cursor.rowcount > 0
+
+
+def update_backup_codes_hashes(user_id: int, backup_codes_json: str) -> bool:
+    """Persists updated JSON list of hashed backup codes."""
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET backup_codes_hashes = ?
+            WHERE id = ?
+        """, (backup_codes_json, user_id))
+        return cursor.rowcount > 0
+
+
+def record_failed_2fa_attempt(
+    user_id: int,
+    max_attempts: int = 5,
+    lockout_minutes: int = 15,
+) -> Tuple[int, Optional[str]]:
+    """Increments failed 2FA counter and sets lockout timestamp when threshold is reached."""
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT failed_2fa_attempts FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+        current = int(row["failed_2fa_attempts"]) if row and row["failed_2fa_attempts"] else 0
+        new_attempts = current + 1
+        locked_until: Optional[str] = None
+        if new_attempts >= max_attempts:
+            locked_until = (datetime.now(timezone.utc) + timedelta(minutes=lockout_minutes)).isoformat()
+        conn.execute("""
+            UPDATE users
+            SET failed_2fa_attempts = ?,
+                two_factor_locked_until = COALESCE(?, two_factor_locked_until)
+            WHERE id = ?
+        """, (new_attempts, locked_until, user_id))
+        return new_attempts, locked_until
+
+
+def reset_failed_2fa_attempts(user_id: int) -> None:
+    """Resets failed 2FA attempts and clears any temporary lockout."""
+    with get_db_connection() as conn:
+        conn.execute("""
+            UPDATE users
+            SET failed_2fa_attempts = 0,
+                two_factor_locked_until = NULL
+            WHERE id = ?
+        """, (user_id,))
+
+
+def disable_user_two_factor(user_id: int) -> bool:
+    """
+    Disables 2FA for a non-admin user and wipes secret/backup metadata.
+    SQL WHERE clause enforces role != 'admin' as defense-in-depth.
+    """
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET two_factor_enabled = 0,
+                two_factor_secret_encrypted = NULL,
+                two_factor_pending_secret_encrypted = NULL,
+                two_factor_confirmed_at = NULL,
+                last_accepted_totp_step = NULL,
+                backup_codes_hashes = NULL,
+                failed_2fa_attempts = 0,
+                two_factor_locked_until = NULL
+            WHERE id = ? AND role != 'admin'
+        """, (user_id,))
+        return cursor.rowcount > 0
+
+
+def reset_admin_two_factor_recovery(user_id: int) -> bool:
+    """
+    Server/CLI emergency recovery for locked-out admin: clears existing 2FA secret
+    so the admin is forced into fresh mandatory 2FA enrollment on next login,
+    and revokes all active sessions.
+    """
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE users
+            SET two_factor_enabled = 0,
+                two_factor_secret_encrypted = NULL,
+                two_factor_pending_secret_encrypted = NULL,
+                two_factor_confirmed_at = NULL,
+                last_accepted_totp_step = NULL,
+                backup_codes_hashes = NULL,
+                failed_2fa_attempts = 0,
+                two_factor_locked_until = NULL
+            WHERE id = ?
+        """, (user_id,))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM pre_auth_sessions WHERE user_id = ?", (user_id,))
+        return cursor.rowcount > 0
+
+
+def create_session(
+    session_id: str,
+    user_id: int,
+    expires_at: str,
+    two_factor_verified: bool = True,
+    csrf_token: str = "",
+) -> None:
+    """Stores an authenticated session token with expiration and 2FA verification flag."""
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_db_connection() as conn:
         conn.execute("""
-            INSERT INTO sessions (session_id, user_id, created_at, expires_at)
-            VALUES (?, ?, ?, ?)
-        """, (session_id, user_id, now_iso, expires_at))
+            INSERT INTO sessions (session_id, user_id, created_at, expires_at, two_factor_verified, csrf_token)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (session_id, user_id, now_iso, expires_at, 1 if two_factor_verified else 0, csrf_token))
+
+
+def update_session_csrf_token(session_id: str, csrf_token: str) -> bool:
+    """Rotates the CSRF token associated with an active authenticated session."""
+    with get_db_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE sessions SET csrf_token = ? WHERE session_id = ?",
+            (csrf_token, session_id),
+        )
+        return cursor.rowcount > 0
+
+
+def update_pre_auth_csrf_token(pre_auth_id: str, csrf_token: str) -> bool:
+    """Rotates the CSRF token associated with an active pre-authentication session."""
+    with get_db_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE pre_auth_sessions SET csrf_token = ? WHERE pre_auth_id = ? AND consumed = 0",
+            (csrf_token, pre_auth_id),
+        )
+        return cursor.rowcount > 0
 
 
 def get_session_user(session_id: str) -> Optional[Dict[str, Any]]:
@@ -414,7 +679,9 @@ def get_session_user(session_id: str) -> Optional[Dict[str, Any]]:
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_db_connection() as conn:
         row = conn.execute("""
-            SELECT u.id, u.email, u.full_name, u.created_at, u.theme_preference, s.expires_at
+            SELECT u.id, u.email, u.full_name, u.created_at, u.theme_preference,
+                   u.role, u.two_factor_enabled, u.two_factor_confirmed_at,
+                   s.expires_at, s.two_factor_verified, s.csrf_token
             FROM sessions s
             JOIN users u ON s.user_id = u.id
             WHERE s.session_id = ?
@@ -435,8 +702,144 @@ def get_session_user(session_id: str) -> Optional[Dict[str, Any]]:
             "email": row["email"],
             "full_name": row["full_name"],
             "created_at": row["created_at"],
-            "theme_preference": theme
+            "theme_preference": theme,
+            "role": row["role"] or "user",
+            "two_factor_enabled": bool(row["two_factor_enabled"]),
+            "two_factor_confirmed_at": row["two_factor_confirmed_at"],
+            "two_factor_verified": bool(row["two_factor_verified"]),
+            "csrf_token": row["csrf_token"] or "",
         }
+
+
+def create_pre_auth_session(
+    pre_auth_id: str,
+    user_id: int,
+    purpose: str,
+    remember_me: bool,
+    csrf_token: str,
+    expires_at: str,
+) -> None:
+    """Stores a short-lived restricted pre-authentication session for 2FA completion."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as conn:
+        conn.execute("""
+            INSERT INTO pre_auth_sessions (
+                pre_auth_id, user_id, purpose, remember_me, csrf_token, created_at, expires_at, consumed
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        """, (pre_auth_id, user_id, purpose, 1 if remember_me else 0, csrf_token, now_iso, expires_at))
+
+
+def get_pre_auth_session(pre_auth_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Validates a pre-authentication session, checking expiration and consumption status.
+    Deletes expired pre-auth sessions automatically.
+    """
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as conn:
+        row = conn.execute("""
+            SELECT p.pre_auth_id, p.user_id, p.purpose, p.remember_me, p.csrf_token,
+                   p.created_at, p.expires_at, p.consumed,
+                   u.email, u.full_name, u.role, u.two_factor_enabled
+            FROM pre_auth_sessions p
+            JOIN users u ON p.user_id = u.id
+            WHERE p.pre_auth_id = ?
+        """, (pre_auth_id,)).fetchone()
+        if not row:
+            return None
+        if row["consumed"]:
+            return None
+        if row["expires_at"] <= now_iso:
+            conn.execute("DELETE FROM pre_auth_sessions WHERE pre_auth_id = ?", (pre_auth_id,))
+            return None
+        return {
+            "pre_auth_id": row["pre_auth_id"],
+            "user_id": row["user_id"],
+            "purpose": row["purpose"],
+            "remember_me": bool(row["remember_me"]),
+            "csrf_token": row["csrf_token"] or "",
+            "created_at": row["created_at"],
+            "expires_at": row["expires_at"],
+            "email": row["email"],
+            "full_name": row["full_name"],
+            "role": row["role"] or "user",
+            "two_factor_enabled": bool(row["two_factor_enabled"]),
+        }
+
+
+def consume_pre_auth_session(pre_auth_id: str) -> bool:
+    """Atomically marks a pre-auth session as consumed so it cannot be reused."""
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            UPDATE pre_auth_sessions
+            SET consumed = 1
+            WHERE pre_auth_id = ? AND consumed = 0
+        """, (pre_auth_id,))
+        return cursor.rowcount > 0
+
+
+def delete_pre_auth_sessions_for_user(user_id: int) -> None:
+    """Deletes all pre-auth sessions for a given user."""
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM pre_auth_sessions WHERE user_id = ?", (user_id,))
+
+
+def log_security_audit_event(
+    action: str,
+    user_email: str,
+    user_id: Optional[int] = None,
+    ip_address: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> int:
+    """Records a sanitized security/2FA audit event in audit_logs without secrets."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    safe_details = {
+        k: v for k, v in (details or {}).items()
+        if k.lower() not in ("secret", "totp_secret", "otp", "otp_code", "code", "password", "backup_code", "backup_codes")
+    }
+    with get_db_connection() as conn:
+        cursor = conn.execute("""
+            INSERT INTO audit_logs (
+                team_id, project_id, user_id, user_email, action,
+                resource_type, resource_id, ip_address, details_json, timestamp
+            ) VALUES (NULL, NULL, ?, ?, ?, 'auth_2fa', ?, ?, ?, ?)
+        """, (
+            user_id,
+            user_email,
+            action,
+            str(user_id) if user_id is not None else "anonymous",
+            ip_address,
+            json.dumps(safe_details),
+            now_iso,
+        ))
+        return cursor.lastrowid or 0
+
+
+def get_user_security_activity(user_id: int, limit: int = 15) -> List[Dict[str, Any]]:
+    """Returns recent authentication/2FA security activity for a user."""
+    clamped = max(1, min(limit, 50))
+    with get_db_connection() as conn:
+        rows = conn.execute("""
+            SELECT id, action, resource_type, ip_address, details_json, timestamp
+            FROM audit_logs
+            WHERE user_id = ? AND resource_type = 'auth_2fa'
+            ORDER BY id DESC
+            LIMIT ?
+        """, (user_id, clamped)).fetchall()
+    result = []
+    for r in rows:
+        try:
+            details = json.loads(r["details_json"]) if r["details_json"] else {}
+        except Exception:
+            details = {}
+        result.append({
+            "id": r["id"],
+            "action": r["action"],
+            "resource_type": r["resource_type"],
+            "ip_address": r["ip_address"],
+            "details": details,
+            "timestamp": r["timestamp"],
+        })
+    return result
 
 
 def delete_session(session_id: str) -> None:
@@ -537,6 +940,12 @@ def save_message(
         "finding_context": finding_context,
         "created_at": now_iso
     }
+
+
+def delete_message(msg_id: str) -> None:
+    """Removes a message from the database if a downstream error occurred."""
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM messages WHERE id = ?", (msg_id,))
 
 
 def get_conversation_messages(conv_id: str, user_id: int) -> Optional[List[Dict[str, Any]]]:

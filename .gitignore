@@ -38,3 +38,7 @@ Thumbs.db
 .env
 .env.*
 *.env
+.codeguard_totp.key
+backend/.codeguard_totp.key
+.codeguard_csrf.key
+backend/.codeguard_csrf.key

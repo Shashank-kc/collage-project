@@ -64,7 +64,9 @@ class ConversationDetail(BaseModel):
 
 
 class AIStatusResponse(BaseModel):
-    """Status of OpenAI configuration."""
+    """Status of AI Assistant configuration (LM Studio)."""
     available: bool
     model: str
     message: str
+    provider: str = Field(default="lm_studio", description="Active AI provider: 'lm_studio'")
+    base_url: Optional[str] = Field(default="http://127.0.0.1:1234/v1", description="Base URL for local LM Studio instance")

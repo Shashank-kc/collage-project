@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.openai_service import openai_service
+from app.services.lm_studio_service import lm_studio_service
 
 client = TestClient(app)
 
@@ -48,7 +48,7 @@ def test_conversation_crud_and_isolation():
         "email": email_a,
         "password": "Password123!"
     })
-    token_a = res_a.json()["token"]
+    token_a = res_a.cookies.get("codeguard_session")
 
     # Register user B
     res_b = client.post("/api/v1/auth/register", json={
@@ -56,7 +56,7 @@ def test_conversation_crud_and_isolation():
         "email": email_b,
         "password": "Password123!"
     })
-    token_b = res_b.json()["token"]
+    token_b = res_b.cookies.get("codeguard_session")
 
     # 1. User A creates a conversation
     create_res = client.post(
@@ -106,7 +106,7 @@ def test_chat_with_mocked_openai_response():
         "email": email,
         "password": "Password123!"
     })
-    token = res.json()["token"]
+    token = res.cookies.get("codeguard_session")
 
     mock_ai_reply = (
         "### Finding Analysis: B608 (SQL Injection)\n\n"
@@ -118,7 +118,7 @@ def test_chat_with_mocked_openai_response():
         "Remember to run a subsequent scan to verify the fix."
     )
 
-    with patch.object(openai_service, "generate_chat_response", return_value=mock_ai_reply):
+    with patch.object(lm_studio_service, "generate_chat_response", return_value=mock_ai_reply):
         chat_res = client.post(
             "/api/v1/assistant/chat",
             json={
@@ -155,27 +155,26 @@ def test_chat_with_mocked_openai_response():
         assert msgs[1]["sender"] == "assistant"
 
 
-def test_chat_unconfigured_openai_key():
-    """Verifies that missing OPENAI_API_KEY gracefully returns 503 without crashing the server."""
+def test_chat_unconfigured_lm_studio():
+    """Verifies that unreachable LM Studio server gracefully returns 503."""
     ts = int(time.time() * 1000)
-    email = f"no_key_user_{ts}@codeguard.local"
+    email = f"no_server_user_{ts}@codeguard.local"
 
     res = client.post("/api/v1/auth/register", json={
-        "full_name": "No Key Tester",
+        "full_name": "No Server Tester",
         "email": email,
         "password": "Password123!"
     })
-    token = res.json()["token"]
+    token = res.cookies.get("codeguard_session")
 
-    # Temporarily force is_configured to False
-    with patch.object(type(openai_service), "is_configured", False):
+    with patch.object(lm_studio_service, "check_availability", return_value=(False, "LM Studio is unreachable at http://127.0.0.1:1234/v1.")):
         chat_res = client.post(
             "/api/v1/assistant/chat",
             json={"message": "Can you explain this vulnerability?"},
             cookies={"codeguard_session": token}
         )
         assert chat_res.status_code == 503
-        assert "OPENAI_API_KEY is not configured" in chat_res.json()["detail"]
+        assert "unreachable" in chat_res.json()["detail"].lower()
 
 
 def test_chat_input_validation_empty_and_oversized():
@@ -188,7 +187,7 @@ def test_chat_input_validation_empty_and_oversized():
         "email": email,
         "password": "Password123!"
     })
-    token = res.json()["token"]
+    token = res.cookies.get("codeguard_session")
 
     # 1. Empty message
     empty_res = client.post(
@@ -209,7 +208,7 @@ def test_chat_input_validation_empty_and_oversized():
 
 
 def test_chat_error_handling_quota_and_timeout():
-    """Verifies that OpenAI rate-limit, quota, and timeout errors map to appropriate HTTP status codes."""
+    """Verifies that rate-limit and timeout errors map to appropriate HTTP status codes."""
     ts = int(time.time() * 1000)
     email = f"err_user_{ts}@codeguard.local"
 
@@ -218,10 +217,10 @@ def test_chat_error_handling_quota_and_timeout():
         "email": email,
         "password": "Password123!"
     })
-    token = res.json()["token"]
+    token = res.cookies.get("codeguard_session")
 
     # Test quota/rate limit error mapping to 429
-    with patch.object(openai_service, "generate_chat_response", side_effect=ValueError("OpenAI rate limit or usage quota exceeded.")):
+    with patch.object(lm_studio_service, "generate_chat_response", side_effect=ValueError("Rate limit exceeded.")):
         res_429 = client.post(
             "/api/v1/assistant/chat",
             json={"message": "Explain B608"},
@@ -231,7 +230,7 @@ def test_chat_error_handling_quota_and_timeout():
         assert "rate limit" in res_429.json()["detail"].lower()
 
     # Test timeout error mapping to 502
-    with patch.object(openai_service, "generate_chat_response", side_effect=ValueError("The request to OpenAI timed out after 30 seconds.")):
+    with patch.object(lm_studio_service, "generate_chat_response", side_effect=ValueError("The request timed out after 120 seconds.")):
         res_502 = client.post(
             "/api/v1/assistant/chat",
             json={"message": "Explain B608"},

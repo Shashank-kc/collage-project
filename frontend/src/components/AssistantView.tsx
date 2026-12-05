@@ -58,6 +58,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   // Input & Sending
   const [inputPrompt, setInputPrompt] = useState<string>('');
   const [isSending, setIsSending] = useState<boolean>(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState<number>(0);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
 
@@ -145,6 +146,35 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isSending]);
 
+  // Real-time cooldown countdown timer
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          // Auto-clear rate limit error banners once cooldown expires
+          setErrorBanner((curr) => {
+            if (
+              curr &&
+              (curr.includes('Rate limit') ||
+                curr.includes('rate limit') ||
+                curr.includes('Please pause') ||
+                curr.includes('Retry after'))
+            ) {
+              return null;
+            }
+            return curr;
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
   const handleStartNewConversation = async () => {
     if (!currentUser) {
       onRequireAuth();
@@ -193,9 +223,15 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
       return;
     }
 
+    if (cooldownSeconds > 0) {
+      setErrorBanner(`Rate limit cooldown active. Please wait ${cooldownSeconds}s before sending another request.`);
+      return;
+    }
+
     if (aiStatus && !aiStatus.available) {
       setErrorBanner(
-        'OpenAI API is currently unavailable because OPENAI_API_KEY is not configured on the backend server. Add your key to backend/.env.'
+        aiStatus.message ||
+          'Local LM Studio AI is currently unavailable. Ensure LM Studio local server is started at http://127.0.0.1:1234 with model loaded.'
       );
       return;
     }
@@ -236,16 +272,27 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
       setMessages((prev) => [...prev, reply]);
       setActiveFinding(null);
     } catch (err: unknown) {
+      // Remove optimistic preview message on failure
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+
+      // Preserve unsent input text if the user was typing in the prompt box
+      if (!textToSend) {
+        setInputPrompt(prompt);
+      }
+
       if (err instanceof ApiError) {
         if (err.status === 401) {
           setErrorBanner('Session expired. Please sign in again.');
           onRequireAuth();
         } else if (err.status === 429) {
+          const waitTime = err.retryAfterSeconds && err.retryAfterSeconds > 0 ? err.retryAfterSeconds : 60;
+          setCooldownSeconds(waitTime);
           setErrorBanner(
-            'Rate limit exceeded. You can make up to 10 AI requests per minute. Please pause for a moment.'
+            err.message ||
+              `Rate limit exceeded. Please wait ${waitTime} seconds before sending another message.`
           );
-        } else if (err.status === 503) {
-          setErrorBanner(err.message || 'OpenAI Assistant is currently unavailable on the server.');
+        } else if (err.status === 503 || err.status === 502) {
+          setErrorBanner(err.message || 'LM Studio AI Assistant is currently unavailable on the local server.');
         } else {
           setErrorBanner(err.message || 'AI Assistant request failed.');
         }
@@ -262,6 +309,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
     currentUser,
     onRequireAuth,
     aiStatus,
+    cooldownSeconds,
     activeConversationId,
     activeFinding,
     includeCodeSnippet,
@@ -293,58 +341,57 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
     },
   ];
 
-  // Safe markdown-to-components parser with prominent unverified suggestion distinction
+  // Suggested action chips shown when no conversation is active
+  const suggestedActions = [
+    'Explain SQL injection vulnerabilities',
+    'How do I fix hardcoded credentials?',
+    'What is the OWASP Top 10?',
+    'Review Python security best practices',
+  ];
+
+  // Safe markdown-to-components parser with code block rendering and copy support
   const renderMessageContent = (content: string, msgId: string, isAssistant: boolean) => {
     const parts = content.split(/(```[\s\S]*?```)/g);
 
-    return parts.map((part, index) => {
+    return parts.map((part, i) => {
       if (part.startsWith('```') && part.endsWith('```')) {
         const lines = part.slice(3, -3).split('\n');
-        const lang = lines[0].trim() || 'python';
-        const codeText = lines.slice(1).join('\n').trim();
-        const snippetId = `${msgId}_code_${index}`;
-        const isCopied = copiedCodeId === snippetId;
+        const lang = lines[0].trim() || 'code';
+        const code = lines.slice(1).join('\n').trim();
+        const blockId = `${msgId}-block-${i}`;
 
         return (
-          <div key={snippetId} className="ai-code-block">
-            <div className="ai-code-header">
+          <div key={i} className="msg-code-block">
+            <div className="msg-code-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="ai-code-lang">{lang.toUpperCase()}</span>
+                <span>{lang.toUpperCase()}</span>
                 {isAssistant && (
-                  <span className="ai-unverified-tag" title="AI proposal - not yet applied or verified by AST engine">
+                  <span
+                    className="ai-unverified-tag"
+                    title="AI proposal - not yet applied or verified by AST engine"
+                  >
                     SUGGESTED FIX · UNVERIFIED
                   </span>
                 )}
               </div>
               <button
                 type="button"
-                className="ai-copy-btn"
-                onClick={() => handleCopyCode(codeText, snippetId)}
-                title="Copy suggested code to clipboard"
+                className="msg-copy-btn"
+                onClick={() => handleCopyCode(code, blockId)}
+                title="Copy code to clipboard"
               >
-                {isCopied ? (
-                  <>
-                    <Check size={12} style={{ color: 'var(--color-success)' }} />
-                    <span style={{ color: 'var(--color-success)' }}>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={12} />
-                    <span>Copy Suggestion</span>
-                  </>
-                )}
+                {copiedCodeId === blockId ? <Check size={13} /> : <Copy size={13} />}
+                {copiedCodeId === blockId ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="ai-code-pre">
-              <code>{codeText}</code>
-            </pre>
+            <pre><code>{code}</code></pre>
           </div>
         );
       }
 
       // Format non-code paragraphs safely
       return (
-        <div key={`${msgId}_p_${index}`} className="ai-text-block">
+        <div key={`${msgId}_p_${i}`} className="ai-text-block">
           {part.split('\n\n').map((para, pIdx) => {
             if (!para.trim()) return null;
             if (para.startsWith('### ')) {
@@ -357,7 +404,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
               return <h1 key={pIdx} className="ai-h1">{para.replace('# ', '')}</h1>;
             }
             return (
-              <p key={pIdx} className="ai-paragraph">
+              <p key={pIdx} className="ai-paragraph" style={{ whiteSpace: 'pre-wrap' }}>
                 {para}
               </p>
             );
@@ -366,6 +413,8 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
       );
     });
   };
+
+  const isEmptyState = messages.length === 0 && !isSending;
 
   return (
     <motion.div
@@ -447,14 +496,16 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             <div className={`status-dot ${aiStatus?.available ? '' : 'offline'}`} />
             <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>
               {loadingStatus
-                ? 'Connecting to OpenAI...'
+                ? 'Connecting to AI Service...'
                 : aiStatus?.available
-                ? `OpenAI (${aiStatus.model})`
-                : 'OpenAI API Key Unset'}
+                ? `LM Studio Local (${aiStatus.model})`
+                : `LM Studio Offline (${aiStatus?.model || 'qwen2.5-coder-3b-instruct'})`}
             </span>
           </div>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-            Official OpenAI Responses API
+            {aiStatus?.available
+              ? `Local Inference · ${aiStatus.base_url || 'http://127.0.0.1:1234/v1'}`
+              : 'Local LM Studio daemon stopped or unreachable'}
           </div>
         </div>
       </aside>
@@ -467,23 +518,51 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             <AlertTriangle size={18} style={{ flexShrink: 0 }} />
             <div style={{ fontSize: '0.82rem' }}>
               <strong>AI Assistant Unavailable: </strong>
-              The backend server does not have an <code>OPENAI_API_KEY</code> configured. Configure it in{' '}
-              <code>backend/.env</code> to unlock live AI explanations. Static Ruff and Bandit scans remain fully operational.
+              {aiStatus.message || 'Could not connect to LM Studio at http://127.0.0.1:1234/v1.'} Ensure LM Studio is running with local server started on port 1234 and model <code>{aiStatus.model}</code> loaded.
+              {' '}Static Ruff and Bandit scans remain fully operational.
             </div>
           </div>
         )}
 
-        {/* Error Notification */}
+        {/* Error Notification with Dismiss Button and Cooldown Indicator */}
         {errorBanner && (
-          <div className="alert-banner alert-error" style={{ margin: '14px 16px 0 16px' }} role="alert">
-            <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-            <span style={{ fontSize: '0.82rem' }}>{errorBanner}</span>
+          <div
+            className="alert-banner alert-error"
+            style={{
+              margin: '14px 16px 0 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+            }}
+            role="alert"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+              <AlertTriangle size={18} style={{ flexShrink: 0, color: 'var(--color-danger, #ef4444)' }} />
+              <span style={{ fontSize: '0.82rem', lineHeight: 1.4 }}>
+                {errorBanner}
+                {cooldownSeconds > 0 && (
+                  <strong style={{ marginLeft: '6px', whiteSpace: 'nowrap' }}>
+                    (Cooldown: {cooldownSeconds}s)
+                  </strong>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => setErrorBanner(null)}
+              title="Dismiss error notification"
+              style={{ flexShrink: 0, padding: '4px' }}
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
         {/* Chat Stream Area */}
         <div className="chat-messages-scroll">
-          {messages.length === 0 && !isSending && (
+          {isEmptyState && (
             <div className="assistant-empty-state">
               <div className="assistant-icon-halo">
                 <Bot size={40} style={{ color: 'var(--color-primary)' }} />
@@ -492,10 +571,28 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 CodeGuard AI Security Assistant
               </h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '440px', lineHeight: 1.5, marginTop: '6px' }}>
-                Powered by official OpenAI API. Ask security questions, review Ruff & Bandit findings, or explore remediation guidance.
+                Powered by local LM Studio ({aiStatus?.model || 'Qwen 2.5 Coder'}). Ask security questions, review Ruff &amp; Bandit findings, or explore remediation guidance.
               </p>
 
-              {/* Starter Prompts */}
+              {/* Suggested Action Chips */}
+              {currentUser && (
+                <div className="ai-suggested-actions">
+                  {suggestedActions.map((action, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="ai-action-chip"
+                      onClick={() => handleSendMessage(action)}
+                      disabled={isSending}
+                    >
+                      <Sparkles size={12} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                      <span>{action}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Starter Prompts Grid */}
               <div className="starter-prompts-grid">
                 {starterPrompts.map((starter, i) => (
                   <button
@@ -558,6 +655,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             </div>
           ))}
 
+          {/* Animated 3-dot typing indicator */}
           {isSending && (
             <div className="chat-message-row msg-assistant">
               <div className="msg-avatar">
@@ -570,7 +668,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                   <div className="typing-dot" />
                   <div className="typing-dot" />
                   <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginLeft: '6px' }}>
-                    Consulting OpenAI Assistant...
+                    Consulting CodeGuard AI (LM Studio)...
                   </span>
                 </div>
               </div>
@@ -628,23 +726,30 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
               type="text"
               className="assistant-text-input"
               placeholder={
-                currentUser
-                  ? 'Ask about vulnerabilities, Python code explanation, or remediation...'
-                  : 'Please sign in to send messages to the AI Assistant...'
+                !currentUser
+                  ? 'Please sign in to send messages to the AI Assistant...'
+                  : cooldownSeconds > 0
+                  ? `Rate limit cooldown active: ready in ${cooldownSeconds}s...`
+                  : 'Ask about vulnerabilities, Python code explanation, or remediation...'
               }
               value={inputPrompt}
-              onChange={(e) => setInputPrompt(e.target.value)}
+              onChange={(e) => {
+                setInputPrompt(e.target.value);
+                if (errorBanner && cooldownSeconds === 0) {
+                  setErrorBanner(null);
+                }
+              }}
               disabled={isSending || !currentUser}
             />
 
             <button
               type="submit"
               className="btn-primary assistant-send-btn"
-              disabled={isSending || !inputPrompt.trim() || !currentUser}
-              title="Send message"
+              disabled={isSending || cooldownSeconds > 0 || !inputPrompt.trim() || !currentUser}
+              title={cooldownSeconds > 0 ? `Rate limited - ready in ${cooldownSeconds}s` : 'Send message'}
             >
               <Send size={15} />
-              <span>Send</span>
+              <span>{cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s` : 'Send'}</span>
             </button>
           </form>
 

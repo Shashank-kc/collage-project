@@ -42,7 +42,7 @@ def test_user_registration_flow():
     assert data["user"]["full_name"] == "Security Auditor"
     assert "password" not in data["user"]
     assert "password_hash" not in data["user"]
-    assert "token" in data
+    # token is now set via HttpOnly cookie; no token in JSON response
     assert "codeguard_session" in response.cookies
 
 
@@ -111,7 +111,8 @@ def test_login_and_logout_flow():
     })
     assert login_res.status_code == 200
     login_data = login_res.json()
-    token = login_data["token"]
+    # Retrieve session token from HttpOnly cookie (token not in JSON)
+    token = login_res.cookies.get("codeguard_session")
     assert "codeguard_session" in login_res.cookies
 
     # 3. Access protected /auth/me using Cookie
@@ -180,7 +181,8 @@ def test_user_theme_preference_persistence():
     })
     assert reg.status_code == 201
     data = reg.json()
-    token = data["token"]
+    # Retrieve session token from HttpOnly cookie (token not in JSON)
+    token = reg.json().get("codeguard_session")
     assert data["user"]["theme_preference"] == "system"
 
     # 2. Update theme to dark

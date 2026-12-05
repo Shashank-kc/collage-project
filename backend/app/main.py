@@ -15,9 +15,16 @@ from fastapi.responses import JSONResponse
 from app.api.auth_routes import router as auth_router
 from app.api.assistant_routes import router as assistant_router
 from app.api.routes import router as api_router
+from app.api.teams_routes import router as teams_router
+from app.api.two_factor_routes import alias_router as two_factor_alias_router
+from app.api.two_factor_routes import router as two_factor_router
 from app.config import CORS_ORIGINS
 from app.database.session import init_db
-from app.middleware.security import RateLimitingMiddleware, SecurityHeadersMiddleware
+from app.middleware.security import (
+    CSRFMiddleware,
+    RateLimitingMiddleware,
+    SecurityHeadersMiddleware,
+)
 
 # Configure structured logging
 logging.basicConfig(
@@ -41,8 +48,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="CodeGuard AI API",
-    description="Production-grade Python static code analysis & security review engine with OpenAI Assistant.",
-    version="2.2.0",
+    description="Production-grade Python static code analysis & security review engine with SecureAuth 2FA and LM Studio Local AI Assistant.",
+    version="3.0.0",
     lifespan=lifespan
 )
 
@@ -52,19 +59,26 @@ app.add_middleware(RateLimitingMiddleware)
 # 2. OWASP Security Headers Middleware (prevents clickjacking, MIME sniffing, XSS)
 app.add_middleware(SecurityHeadersMiddleware)
 
-# 3. Cross-Origin Resource Sharing (CORS) Middleware with strict origins and cookie credentials
+# 3. CSRF Protection Middleware for cookie-authenticated endpoints
+app.add_middleware(CSRFMiddleware)
+
+# 4. Cross-Origin Resource Sharing (CORS) Middleware with strict origins and cookie credentials
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Cookie", "Accept"],
+    allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Cookie", "Accept", "X-CSRF-Token"],
+    expose_headers=["X-CSRF-Token"],
 )
 
 # Mount API routers
 app.include_router(auth_router)
+app.include_router(two_factor_router)
+app.include_router(two_factor_alias_router)
 app.include_router(assistant_router)
 app.include_router(api_router)
+app.include_router(teams_router)
 
 
 # Global Exception Handler to avoid leaking internal stack traces or filesystem paths

@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   analyzeCode,
   checkBackendHealth,
+  ensureCsrfToken,
   fetchCurrentUser,
   fetchMetrics,
   fetchSampleCodes,
@@ -42,7 +43,17 @@ import type {
   User,
   VerifyFixResponse,
 } from './types';
-import { AlertTriangle, Info, Wrench, ListFilter, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Info,
+  Wrench,
+  ListFilter,
+  X,
+  PanelRightClose,
+  RotateCcw,
+  Code2,
+  FolderGit2,
+} from 'lucide-react';
 
 export const App: React.FC = () => {
   // Theme state
@@ -62,8 +73,25 @@ export const App: React.FC = () => {
   // AI Assistant Context state
   const [pendingFindingContext, setPendingFindingContext] = useState<FindingContext | null>(null);
 
-  // 3-Panel Workspace state
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  // 3-Panel Adjustable Workspace state
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = localStorage.getItem('codeguard_sidebar_w');
+    return saved ? Math.max(180, Math.min(420, parseInt(saved, 10))) : 240;
+  });
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
+    const saved = localStorage.getItem('codeguard_rightpanel_w');
+    return saved ? Math.max(260, Math.min(550, parseInt(saved, 10))) : 340;
+  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem('codeguard_sidebar_open');
+    return saved !== null ? saved === 'true' : true;
+  });
+  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem('codeguard_rightpanel_open');
+    return saved !== null ? saved === 'true' : true;
+  });
+  const [isDistractionFree, setIsDistractionFree] = useState<boolean>(false);
+  const [mobileTab, setMobileTab] = useState<'editor' | 'explorer' | 'findings'>('editor');
   const [rightPanelTab, setRightPanelTab] = useState<'findings' | 'inspector'>('findings');
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
 
@@ -97,6 +125,9 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<SettingsInfo | null>(null);
   const [loadingSettings, setLoadingSettings] = useState<boolean>(false);
 
+  // Toast notification state
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+
   // Synchronize theme changes to document & handle OS media query changes
   useEffect(() => {
     const eff = applyTheme(themePreference);
@@ -114,16 +145,127 @@ export const App: React.FC = () => {
     }
   }, [themePreference]);
 
+  // Body scroll lock when auth modal is open
+  useEffect(() => {
+    if (showAuthModal) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [showAuthModal]);
+
+  // Escape key to close auth modal
+  useEffect(() => {
+    if (!showAuthModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAuthModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showAuthModal]);
+
+  // Toast helper — auto-dismisses after 3 seconds
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3000);
+  }, []);
+
   const handleThemeChange = (newTheme: ThemeMode) => {
     setThemePreference(newTheme);
     syncThemeWithUser(newTheme, currentUser !== null);
   };
 
+  // Splitter Resizing Handlers
+  const handleStartLeftResize = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const newWidth = Math.max(180, Math.min(420, startW + delta));
+      setSidebarWidth(newWidth);
+      localStorage.setItem('codeguard_sidebar_w', newWidth.toString());
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }, [sidebarWidth]);
+
+  const handleStartRightResize = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = rightPanelWidth;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startX - moveEvent.clientX;
+      const newWidth = Math.max(260, Math.min(550, startW + delta));
+      setRightPanelWidth(newWidth);
+      localStorage.setItem('codeguard_rightpanel_w', newWidth.toString());
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }, [rightPanelWidth]);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem('codeguard_sidebar_open', String(next));
+      return next;
+    });
+  }, []);
+
+  const toggleRightPanel = useCallback(() => {
+    setRightPanelOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem('codeguard_rightpanel_open', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleResetLayout = useCallback(() => {
+    setSidebarWidth(240);
+    setRightPanelWidth(340);
+    setSidebarOpen(true);
+    setRightPanelOpen(true);
+    setIsDistractionFree(false);
+    localStorage.setItem('codeguard_sidebar_w', '240');
+    localStorage.setItem('codeguard_rightpanel_w', '340');
+    localStorage.setItem('codeguard_sidebar_open', 'true');
+    localStorage.setItem('codeguard_rightpanel_open', 'true');
+    showToast('Default 3-panel workspace layout restored', 'info');
+  }, [showToast]);
+
   // Initial load: resolve current session, check health, and fetch samples
   useEffect(() => {
     async function init() {
       try {
-        // Resolve authenticated user session if present
+        // Resolve authenticated user session and synchronize CSRF token
+        await ensureCsrfToken();
         const user = await fetchCurrentUser();
         setCurrentUser(user);
         if (user?.theme_preference) {
@@ -194,6 +336,7 @@ export const App: React.FC = () => {
     // Reload isolated history and metrics for the logged-in user
     loadHistory();
     loadMetrics();
+    showToast('Welcome back!', 'success');
   };
 
   const handleLogout = async () => {
@@ -315,13 +458,31 @@ export const App: React.FC = () => {
       setRightPanelTab('findings');
       // Refresh history silently
       fetchScanHistory(10).then((h) => setHistory(h));
+      const count = response.findings?.length ?? 0;
+      showToast(
+        count === 0
+          ? 'Analysis complete — no issues found!'
+          : `Analysis complete: ${count} finding${count !== 1 ? 's' : ''} detected.`,
+        count === 0 ? 'success' : 'info'
+      );
     } catch (err: unknown) {
       if (err instanceof ApiError) {
-        setError(`Analysis failed (${err.status}): ${err.message}`);
+        let msg = `Analysis failed (${err.status}): ${err.message}`;
+        if (err.status === 413) {
+          const limitDesc = settings?.max_code_size_kb ? `${(settings.max_code_size_kb / 1024).toFixed(0)} MB` : '10 MB';
+          msg = `Code size exceeds server processing limit (${limitDesc}). Please select or split specific modules.`;
+        } else if (err.status === 504 || (typeof err.message === 'string' && err.message.toLowerCase().includes('timeout'))) {
+          msg = 'Static analysis timed out (15s safeguard). The file may contain complex structures; try running with a single scanner engine.';
+        }
+        setError(msg);
+        showToast(msg, 'error');
       } else if (err instanceof Error) {
         setError(err.message);
+        showToast(err.message, 'error');
       } else {
-        setError('An unexpected error occurred while communicating with the analysis server.');
+        const msg = 'An unexpected error occurred while communicating with the analysis server.';
+        setError(msg);
+        showToast(msg, 'error');
       }
     } finally {
       setIsAnalyzing(false);
@@ -332,6 +493,8 @@ export const App: React.FC = () => {
   const handleSelectFinding = (finding: Finding) => {
     setSelectedFinding(finding);
     setRightPanelTab('inspector');
+    setRightPanelOpen(true);
+    setActiveTab('workspace');
     if (finding.line) {
       setSelectedLine(finding.line);
     }
@@ -407,28 +570,77 @@ export const App: React.FC = () => {
         {activeTab === 'workspace' && (
           <motion.main
             key="workspace"
-            className="workspace-3panel-layout"
+            className={`workspace-3panel-layout ${isDistractionFree ? 'distraction-free-mode' : ''} mobile-view-${mobileTab}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
           >
-            {/* Panel 1: Left Navigation & File Tree Sidebar */}
-            <WorkspaceSidebar
-              isOpen={sidebarOpen}
-              onToggle={() => setSidebarOpen((prev) => !prev)}
-              fileName={fileName}
-              lineCount={lineCount}
-              byteSize={byteSize}
-              onLoadSample={handleLoadSample}
-              recentScans={history}
-              onSelectScan={handleSelectPastScan}
-              onNewAnalysis={handleNewAnalysis}
-              enableRuff={enableRuff}
-              enableBandit={enableBandit}
-            />
+            {/* Mobile / Tablet Segmented Workspace View Switcher */}
+            <div className="mobile-workspace-nav">
+              <button
+                type="button"
+                className={`mobile-tab-btn ${mobileTab === 'editor' ? 'active' : ''}`}
+                onClick={() => setMobileTab('editor')}
+              >
+                <Code2 size={14} />
+                <span>Editor</span>
+              </button>
+              <button
+                type="button"
+                className={`mobile-tab-btn ${mobileTab === 'explorer' ? 'active' : ''}`}
+                onClick={() => setMobileTab('explorer')}
+              >
+                <FolderGit2 size={14} />
+                <span>Explorer</span>
+              </button>
+              <button
+                type="button"
+                className={`mobile-tab-btn ${mobileTab === 'findings' ? 'active' : ''}`}
+                onClick={() => setMobileTab('findings')}
+              >
+                <ListFilter size={14} />
+                <span>Findings {result ? `(${result.findings.length})` : ''}</span>
+              </button>
+            </div>
 
-            {/* Panel 2: Center Code Editor */}
+            {/* Panel 1: Left Navigation & File Tree Sidebar */}
+            {!isDistractionFree && (
+              <div className="workspace-panel-sidebar-wrap">
+                <WorkspaceSidebar
+                  isOpen={sidebarOpen}
+                  onToggle={toggleSidebar}
+                  fileName={fileName}
+                  lineCount={lineCount}
+                  byteSize={byteSize}
+                  onLoadSample={handleLoadSample}
+                  recentScans={history}
+                  onSelectScan={(preview) => {
+                    handleSelectPastScan(preview);
+                    setMobileTab('editor');
+                  }}
+                  onNewAnalysis={handleNewAnalysis}
+                  enableRuff={enableRuff}
+                  enableBandit={enableBandit}
+                  width={sidebarWidth}
+                />
+              </div>
+            )}
+
+            {/* Left Splitter Resizer Handle */}
+            {!isDistractionFree && sidebarOpen && (
+              <div
+                className="workspace-splitter left-splitter"
+                onMouseDown={handleStartLeftResize}
+                onDoubleClick={() => {
+                  setSidebarWidth(240);
+                  localStorage.setItem('codeguard_sidebar_w', '240');
+                }}
+                title="Drag to resize sidebar (Double click to reset to 240px)"
+              />
+            )}
+
+            {/* Panel 2: Center Code Editor (Receives largest share of space) */}
             <div className="workspace-center-panel">
               {error && (
                 <div className="alert-banner alert-error" role="alert">
@@ -450,96 +662,158 @@ export const App: React.FC = () => {
                 fileName={fileName}
                 onFileNameChange={setFileName}
                 findings={result?.findings || []}
+                selectedLine={selectedLine}
                 onSelectLineFinding={(line) => {
                   setSelectedLine(line === selectedLine ? null : line);
                   const matching = result?.findings.find((f) => f.line === line);
                   if (matching) {
                     setSelectedFinding(matching);
                     setRightPanelTab('inspector');
+                    setRightPanelOpen(true);
                   }
                 }}
+                isDistractionFree={isDistractionFree}
+                onToggleDistractionFree={() => setIsDistractionFree((prev) => !prev)}
+                maxCodeSizeBytes={settings?.max_code_size_kb ? settings.max_code_size_kb * 1024 : 10 * 1024 * 1024}
               />
             </div>
 
-            {/* Panel 3: Right Findings & Fix Verification Panel */}
-            <div className="workspace-right-panel panel-card">
-              {/* Right Panel Header Tabs */}
-              <div className="panel-header" style={{ padding: '8px 14px' }}>
-                <div className="right-panel-tab-group">
-                  <button
-                    type="button"
-                    className={`right-tab-btn ${rightPanelTab === 'findings' ? 'active' : ''}`}
-                    onClick={() => setRightPanelTab('findings')}
-                  >
-                    <ListFilter size={14} />
-                    <span>Findings</span>
-                    {result && (
-                      <span className="tab-count-badge">
-                        {result.findings.length}
-                      </span>
-                    )}
-                  </button>
+            {/* Right Splitter Resizer Handle */}
+            {!isDistractionFree && rightPanelOpen && (
+              <div
+                className="workspace-splitter right-splitter"
+                onMouseDown={handleStartRightResize}
+                onDoubleClick={() => {
+                  setRightPanelWidth(340);
+                  localStorage.setItem('codeguard_rightpanel_w', '340');
+                }}
+                title="Drag to resize findings panel (Double click to reset to 340px)"
+              />
+            )}
 
-                  <button
-                    type="button"
-                    className={`right-tab-btn ${rightPanelTab === 'inspector' ? 'active' : ''}`}
-                    onClick={() => setRightPanelTab('inspector')}
-                  >
-                    <Wrench size={14} />
-                    <span>Explain · Fix · Verify</span>
-                    {selectedFinding && (
-                      <span className="tab-active-dot" />
+            {/* Panel 3: Right Findings & Fix Verification Panel */}
+            {!isDistractionFree && rightPanelOpen && (
+              <div
+                className="workspace-right-panel panel-card"
+                style={{ width: `${rightPanelWidth}px`, minWidth: `${rightPanelWidth}px` }}
+              >
+                {/* Right Panel Header Tabs & Controls */}
+                <div className="panel-header" style={{ padding: '8px 12px' }}>
+                  <div className="right-panel-tab-group">
+                    <button
+                      type="button"
+                      className={`right-tab-btn ${rightPanelTab === 'findings' ? 'active' : ''}`}
+                      onClick={() => setRightPanelTab('findings')}
+                    >
+                      <ListFilter size={14} />
+                      <span>Findings</span>
+                      {result && (
+                        <span className="tab-count-badge">
+                          {result.findings.length}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`right-tab-btn ${rightPanelTab === 'inspector' ? 'active' : ''}`}
+                      onClick={() => setRightPanelTab('inspector')}
+                    >
+                      <Wrench size={14} />
+                      <span>Explain · Fix · Verify</span>
+                      {selectedFinding && (
+                        <span className="tab-active-dot" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {selectedLine && (
+                      <button
+                        type="button"
+                        className="btn-ghost-sm"
+                        onClick={() => {
+                          setSelectedLine(null);
+                          setSelectedFinding(null);
+                        }}
+                        title="Clear line filter"
+                      >
+                        Clear Ln {selectedLine}
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      className="btn-icon-sm"
+                      onClick={handleResetLayout}
+                      title="Reset default 3-panel workspace layout"
+                      aria-label="Reset Layout"
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-icon-sm"
+                      onClick={toggleRightPanel}
+                      title="Collapse Findings Panel"
+                      aria-label="Collapse Findings Panel"
+                    >
+                      <PanelRightClose size={14} />
+                    </button>
+                  </div>
                 </div>
 
-                {selectedLine && (
-                  <button
-                    type="button"
-                    className="btn-ghost-sm"
-                    onClick={() => {
-                      setSelectedLine(null);
-                      setSelectedFinding(null);
-                    }}
-                    title="Clear line filter"
-                  >
-                    Clear Line {selectedLine}
-                  </button>
-                )}
-              </div>
-
-              {/* Content View Based on Tab */}
-              {rightPanelTab === 'findings' ? (
-                <>
-                  {result && (
-                    <FindingsSummary
-                      summary={result.summary}
-                      executionTimeMs={result.execution_time_ms}
+                {/* Content View Based on Tab */}
+                {rightPanelTab === 'findings' ? (
+                  <>
+                    {result && (
+                      <FindingsSummary
+                        summary={result.summary}
+                        executionTimeMs={result.execution_time_ms}
+                      />
+                    )}
+                    <FindingsList
+                      findings={result?.findings || []}
+                      scanners={result?.scanners || []}
+                      hasScanned={result !== null}
+                      selectedLine={selectedLine}
+                      onSelectFinding={handleSelectFinding}
+                      selectedFindingId={selectedFinding?.id}
+                      onAskAIAboutFinding={handleAskAIAboutFinding}
                     />
-                  )}
-                  <FindingsList
-                    findings={result?.findings || []}
-                    scanners={result?.scanners || []}
-                    hasScanned={result !== null}
-                    selectedLine={selectedLine}
-                    onSelectFinding={handleSelectFinding}
-                    selectedFindingId={selectedFinding?.id}
+                  </>
+                ) : (
+                  <FixVerificationPanel
+                    finding={selectedFinding}
+                    onClose={() => setRightPanelTab('findings')}
+                    onApplyFixSnippet={handleApplyFixSnippet}
+                    onVerifyFix={handleVerifyFix}
+                    isVerifying={isVerifying}
+                    lastVerificationResult={lastVerificationResult}
+                    onClearVerificationResult={() => setLastVerificationResult(null)}
                     onAskAIAboutFinding={handleAskAIAboutFinding}
                   />
-                </>
-              ) : (
-                <FixVerificationPanel
-                  finding={selectedFinding}
-                  onClose={() => setRightPanelTab('findings')}
-                  onApplyFixSnippet={handleApplyFixSnippet}
-                  onVerifyFix={handleVerifyFix}
-                  isVerifying={isVerifying}
-                  lastVerificationResult={lastVerificationResult}
-                  onClearVerificationResult={() => setLastVerificationResult(null)}
-                  onAskAIAboutFinding={handleAskAIAboutFinding}
-                />
-              )}
-            </div>
+                )}
+              </div>
+            )}
+
+            {/* Collapsed Findings Rail Pill (When Right Panel is collapsed) */}
+            {!isDistractionFree && !rightPanelOpen && (
+              <button
+                type="button"
+                className="right-panel-expand-pill"
+                onClick={toggleRightPanel}
+                title="Expand Findings & Verification Panel"
+                aria-label="Expand Findings Panel"
+              >
+                <ListFilter size={15} />
+                <span className="expand-pill-text">FINDINGS</span>
+                {result && (
+                  <span className="expand-pill-badge">{result.findings.length}</span>
+                )}
+              </button>
+            )}
           </motion.main>
         )}
 
@@ -580,6 +854,13 @@ export const App: React.FC = () => {
               loadingMetrics={loadingMetrics}
               onSelectScan={handleSelectPastScan}
               onGoToWorkspace={() => setActiveTab('workspace')}
+              onNewAnalysis={handleNewAnalysis}
+              onOpenComparison={() => setShowComparisonModal(true)}
+              currentUser={currentUser}
+              currentFindings={result?.findings || []}
+              onSelectFinding={handleSelectFinding}
+              onAskAIAboutFinding={handleAskAIAboutFinding}
+              health={health}
             />
           </motion.div>
         )}
@@ -622,6 +903,12 @@ export const App: React.FC = () => {
               setEnableBandit={setEnableBandit}
               themePreference={themePreference}
               onThemeChange={handleThemeChange}
+              currentUser={currentUser}
+              onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+              onRequireAuth={() => {
+                setAuthModalMode('login');
+                setShowAuthModal(true);
+              }}
             />
           </motion.div>
         )}
@@ -634,28 +921,44 @@ export const App: React.FC = () => {
         history={history}
       />
 
-      {/* Auth Modal Overlay */}
-      {showAuthModal && (
-        <div className="modal-backdrop" onClick={() => setShowAuthModal(false)}>
-          <div className="modal-content auth-modal-box" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '-16px' }}>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowAuthModal(false)}
-                title="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <AuthView
-              onAuthSuccess={handleAuthSuccess}
-              onCancel={() => setShowAuthModal(false)}
-              initialMode={authModalMode}
-            />
-          </div>
-        </div>
-      )}
+      {/* Auth Modal Overlay — animated with motion + AnimatePresence */}
+      <AnimatePresence>
+        {showAuthModal && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setShowAuthModal(false)}
+          >
+            <motion.div
+              className="modal-content auth-modal-box"
+              initial={{ opacity: 0, scale: 0.95, y: -20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: -20 }}
+              transition={{ duration: 0.2, type: 'spring', damping: 25, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="auth-modal-close-row">
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => setShowAuthModal(false)}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <AuthView
+                onAuthSuccess={handleAuthSuccess}
+                onCancel={() => setShowAuthModal(false)}
+                initialMode={authModalMode}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Persistent Status / Disclaimer Bar */}
       <footer className="disclaimer-bar">
@@ -667,9 +970,16 @@ export const App: React.FC = () => {
           </span>
         </div>
         <div style={{ whiteSpace: 'nowrap', color: 'var(--text-dim)', fontSize: '0.73rem' }}>
-          CodeGuard AI 2.2 · Explain. Fix. Verify. · Ruff & Bandit AST · OpenAI API
+          CodeGuard AI 3.0 · SecureAuth 2FA · Explain. Fix. Verify. · Ruff &amp; Bandit AST
         </div>
       </footer>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className={`toast-container toast-${toast.type}`}>
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 };

@@ -30,7 +30,7 @@ def test_user_scan_data_isolation():
         "password": "PasswordAlpha123!"
     })
     assert res_a.status_code == 201
-    token_a = res_a.json()["token"]
+    token_a = res_a.cookies.get("codeguard_session")
 
     # 2. Register User B
     res_b = client.post("/api/v1/auth/register", json={
@@ -39,7 +39,7 @@ def test_user_scan_data_isolation():
         "password": "PasswordBeta123!"
     })
     assert res_b.status_code == 201
-    token_b = res_b.json()["token"]
+    token_b = res_b.cookies.get("codeguard_session")
 
     # 3. User A runs a scan on vulnerable code
     scan_code_a = "import os\nos.system('echo user_a_scan')\n"

@@ -134,12 +134,13 @@ async def analyze_code(
             detail="Source code cannot be empty."
         )
 
-    # Input validation: payload size limitation
+    # Input validation: payload size limitation (configurable backend safeguard)
     code_bytes = len(raw_code.encode("utf-8"))
     if code_bytes > MAX_CODE_SIZE_BYTES:
+        limit_desc = f"{MAX_CODE_SIZE_BYTES // (1024 * 1024)} MB" if MAX_CODE_SIZE_BYTES >= 1024 * 1024 else f"{MAX_CODE_SIZE_BYTES // 1024} KB"
         raise HTTPException(
             status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
-            detail=f"Code size ({code_bytes} bytes) exceeds maximum limit of {MAX_CODE_SIZE_BYTES} bytes (100 KB)."
+            detail=f"Code size ({code_bytes} bytes) exceeds maximum limit of {MAX_CODE_SIZE_BYTES} bytes ({limit_desc})."
         )
 
     # Sanitize filename against path traversal

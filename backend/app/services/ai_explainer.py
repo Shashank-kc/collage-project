@@ -22,18 +22,18 @@ import os
 from typing import Optional, Tuple
 import logging
 
-logger = logging.getLogger(__name__)
+from app.services.ai_provider import get_ai_service
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+logger = logging.getLogger(__name__)
 
 
 class AIExplainerService:
     """Manages secure, advisory AI explanations for code review findings."""
 
-    def __init__(self):
-        self.api_key = GEMINI_API_KEY or OPENAI_API_KEY
-        self.is_configured = bool(self.api_key)
+    @property
+    def is_configured(self) -> bool:
+        ai_svc = get_ai_service()
+        return ai_svc.is_configured
 
     def explain(
         self,
@@ -42,13 +42,14 @@ class AIExplainerService:
         code_snippet: Optional[str] = None
     ) -> Tuple[str, bool]:
         """
-        Generates an educational explanation for a finding.
+        Generates an educational explanation for a finding using the active AI service.
         Returns: (explanation_text, is_ai_generated)
         """
-        # If API key is not configured, transparently report that AI explanation is inactive
-        if not self.is_configured:
+        ai_svc = get_ai_service()
+        is_avail, avail_msg = ai_svc.check_availability()
+        if not is_avail:
             return (
-                "AI explanations are disabled (no API credentials configured). "
+                f"AI explanations are inactive ({avail_msg}). "
                 "Displaying verified deterministic rule knowledge base.",
                 False
             )
@@ -57,7 +58,6 @@ class AIExplainerService:
         sanitized_snippet = (code_snippet or "").strip()[:500]
 
         # Construct hardened prompt with untrusted data isolation
-        # System instructions separate from untrusted user content
         system_prompt = (
             "You are CodeGuard AI, a senior security engineer and Python tutor. "
             "Explain why the following static analysis finding occurred, why it matters, "
@@ -69,18 +69,26 @@ class AIExplainerService:
         user_content = (
             f"Rule ID: {rule_id}\n"
             f"Scanner Message: {message}\n"
-            f"<untrusted_user_code>\n{sanitized_snippet}\n</untrusted_user_code>\n"
-            "Provide a concise, 2-paragraph educational explanation."
         )
+        if sanitized_snippet:
+            user_content += f"<untrusted_user_code>\n{sanitized_snippet}\n</untrusted_user_code>\n"
+        user_content += "Provide a concise, 2-paragraph educational explanation."
 
-        # For production/deployment, an external LLM SDK (like google-generativeai or openai)
-        # would be called here. For this local environment, if credentials are provided,
-        # it would execute. When not configured, it gracefully defaults.
-        return (
-            f"[AI Mentor Explanation]: Finding {rule_id} indicates {message}. "
-            f"Review input sanitization and avoid dangerous patterns in the highlighted block.",
-            True
-        )
+        try:
+            explanation = ai_svc.generate_chat_completion(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content},
+                ]
+            )
+            return explanation, True
+        except Exception as exc:
+            logger.warning("AI explainer inference error: %s", exc)
+            return (
+                f"[AI Mentor Explanation]: Finding {rule_id} indicates {message}. "
+                f"Review input sanitization and avoid dangerous patterns in the highlighted block.",
+                True
+            )
 
 
 ai_explainer = AIExplainerService()

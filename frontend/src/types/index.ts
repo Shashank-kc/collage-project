@@ -157,12 +157,59 @@ export interface User {
   full_name: string;
   created_at: string;
   theme_preference?: ThemeMode;
+  role?: 'user' | 'admin';
+  two_factor_enabled?: boolean;
+  two_factor_confirmed_at?: string | null;
 }
 
 export interface AuthSuccessResponse {
-  user: User;
+  user?: User | null;
   message: string;
-  token: string;
+  status?: 'authenticated' | '2fa_required' | '2fa_setup_required';
+  requires_2fa?: boolean;
+  requires_2fa_setup?: boolean;
+  role?: 'user' | 'admin';
+  expires_in_seconds?: number | null;
+}
+
+export interface TwoFactorSetupResponse {
+  qr_code_data_url: string;
+  manual_entry_key: string;
+  issuer: string;
+  account_name: string;
+  message: string;
+}
+
+export interface TwoFactorVerifySetupResponse {
+  user: User;
+  backup_codes: string[];
+  message: string;
+}
+
+export interface TwoFactorBackupCodesResponse {
+  backup_codes: string[];
+  remaining_count: number;
+  message: string;
+}
+
+export interface SecurityActivityItem {
+  id: number;
+  action: string;
+  ip_address?: string | null;
+  details: Record<string, unknown>;
+  timestamp: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  mandatory: boolean;
+  can_disable: boolean;
+  role: 'user' | 'admin' | string;
+  confirmed_at?: string | null;
+  backup_codes_remaining: number;
+  locked_until?: string | null;
+  failed_attempts: number;
+  recent_activity: SecurityActivityItem[];
 }
 
 export interface FindingContext {
@@ -203,4 +250,196 @@ export interface AIStatus {
   available: boolean;
   model: string;
   message: string;
+  provider?: 'lm_studio';
+  base_url?: string;
+}
+
+
+// ---------------------------------------------------------------------------
+// CODEGUARD TEAMS TYPES
+// ---------------------------------------------------------------------------
+export type PermissionAction =
+  | 'view'
+  | 'edit'
+  | 'create'
+  | 'delete'
+  | 'upload'
+  | 'download'
+  | 'scan'
+  | 'view_findings'
+  | 'apply_fixes'
+  | 'approve_changes'
+  | 'export'
+  | 'manage_members'
+  | 'manage_permissions';
+
+export interface TeamMember {
+  id: number;
+  team_id: number;
+  user_id: number;
+  email: string;
+  full_name: string;
+  role_id: number;
+  role_name: string;
+  joined_at: string;
+  status: string;
+}
+
+export interface Role {
+  id: number;
+  team_id?: number | null;
+  name: string;
+  description: string;
+  is_system: boolean;
+  permissions: PermissionAction[];
+  created_at: string;
+}
+
+export interface Team {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+  member_count: number;
+  project_count: number;
+  current_user_role?: string | null;
+  members?: TeamMember[];
+  roles?: Role[];
+}
+
+export interface TeamInvitation {
+  id: string;
+  team_id: number;
+  team_name: string;
+  email: string;
+  role_id: number;
+  role_name: string;
+  invited_by: number;
+  inviter_name: string;
+  status: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface Project {
+  id: number;
+  team_id: number;
+  name: string;
+  description: string;
+  is_public_in_team: boolean;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+  file_count: number;
+}
+
+export interface ResourcePermission {
+  id: number;
+  team_id: number;
+  project_id: number;
+  resource_type: 'project' | 'folder' | 'file';
+  resource_id: string;
+  subject_type: 'role' | 'user';
+  subject_id: number;
+  subject_label?: string | null;
+  action: PermissionAction;
+  effect: 'allow' | 'deny';
+  created_by: number;
+  created_at: string;
+}
+
+export interface ProjectFile {
+  id: number;
+  project_id: number;
+  path: string;
+  name: string;
+  is_directory: boolean;
+  is_private: boolean;
+  size_bytes: number;
+  current_version_id?: number | null;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+  content?: string | null;
+}
+
+export interface FileVersion {
+  id: number;
+  file_id: number;
+  version_number: number;
+  content: string;
+  author_id: number;
+  author_name?: string | null;
+  commit_message: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface Branch {
+  id: number;
+  project_id: number;
+  name: string;
+  user_id: number;
+  creator_name?: string | null;
+  is_default: boolean;
+  created_at: string;
+}
+
+export interface Review {
+  id: number;
+  change_request_id: number;
+  reviewer_id: number;
+  reviewer_name: string;
+  status: 'pending' | 'approved' | 'rejected' | 'changes_requested';
+  comments: Array<{
+    line?: number | null;
+    file_path?: string | null;
+    comment: string;
+    author_id: number;
+    author_name: string;
+  }>;
+  created_at: string;
+}
+
+export interface ChangeRequest {
+  id: number;
+  project_id: number;
+  title: string;
+  description: string;
+  source_branch_id: number;
+  source_branch_name: string;
+  target_branch_id: number;
+  target_branch_name: string;
+  author_id: number;
+  author_name: string;
+  status: 'open' | 'approved' | 'rejected' | 'merged' | 'closed';
+  created_at: string;
+  updated_at: string;
+  reviews: Review[];
+}
+
+export interface AuditLogItem {
+  id: number;
+  team_id?: number | null;
+  project_id?: number | null;
+  user_id?: number | null;
+  user_email: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  ip_address?: string | null;
+  details: Record<string, any>;
+  timestamp: string;
+}
+
+export interface CollabUser {
+  session_id: string;
+  user_id: number;
+  user_name: string;
+  email: string;
+  read_only: boolean;
+  color?: string;
 }

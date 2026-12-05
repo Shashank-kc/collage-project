@@ -280,7 +280,7 @@ export const FixVerificationPanel: React.FC<FixVerificationPanelProps> = ({
               <Bot size={15} style={{ color: 'var(--color-primary)' }} />
               <span>AI Security Mentor</span>
               <span className="advisory-badge" style={{ backgroundColor: 'var(--color-primary-dim)', color: 'var(--color-primary)', border: '1px solid var(--border-subtle)' }}>
-                OPENAI ASSISTANT
+                LM STUDIO AI
               </span>
             </div>
           </div>
